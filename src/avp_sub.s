@@ -1,8 +1,12 @@
 | avp_sub.s - AvP CD32X: the Sega CD's Sub-CPU program, at PRG-RAM 0x6000 (cartridge mode).
 |
-| It does one thing: CD audio for the 68000. The 68000 (src/avp_md.s) writes a command word into COMCMD0
+| CD audio and the save for the 68000. The 68000 (src/avp_md.s) writes a command word into COMCMD0
 | (main 0xA12010, here 0xFF8010) and then changes its flag byte (main 0xA1200E, here 0xFF800E):
 |   0x01tt  play track tt, repeating        0x02tt  play track tt once        0x0300  stop
+|   0x04nn  save chunk nn (12 bytes) -> COMSTAT1-6      0x05nn  COMCMD1-6 -> save chunk nn
+|   0x0600  write the save to the backup RAM            0x0700  (boot) the save is read: go on to the drive
+| At the start, before the drive: the backup RAM file AVP32X_SAVE read (COMSTAT6 = 1 if there was one, then
+| COMSTAT7 = 'BR'); chunks are served until 0x0700 (or ~5 s without a command).
 | Only the latest command counts. The answer is the flag echoed in 0xFF800F once it is done, and 'OK' in
 | COMSTAT0 (0xFF8020) once the drive has read the disc's track list.
 | BIOS calls as the CD32X stack makes them (stack/subcpu/cdfs.s InitCD, main.c cdda_start): wait until the
@@ -28,10 +32,16 @@ sp_offsets:
         .equ    SUBFLAG, 0x800F
         .equ    COMCMD0, 0x8010
         .equ    COMSTAT0, 0x8020
+        .equ    BURAM, 0x5F16
+        .equ    BWORK, 0x10000          /* PRG-RAM: the BIOS's backup RAM work area (0x640) */
+        .equ    BSTR, 0x10700           /* its 12-byte string */
+        .equ    SAVE, 0x10800           /* the save: 2,576 bytes in 41 blocks of 64 */
+        .equ    BLOCKS, 41
 
 sp_init:
         andi.b  #0xE2,0x8003.w          /* 2M Word RAM, priority mode off (as edcd_sp.s) */
         clr.w   COMSTAT0.w
+        clr.l   0x802C.w                /* COMSTAT6-7 */
         rts
 
 | the 68000 raises level 2 at every vertical blank (src/avp_md.s hook_vb): count it
@@ -41,6 +51,46 @@ sp_user:
         rts
 
 sp_main:
+        lea     SAVE,a0                 /* the save: clear, then the file if there is one */
+        move.w  #BLOCKS*64/4-1,d0
+1:      clr.l   (a0)+
+        dbra    d0,1b
+        lea     BWORK,a0
+        lea     BSTR,a1
+        moveq   #0,d0                   /* BRMINIT */
+        bsr     buram
+        bcs.b   2f
+        st      bram_ok
+        lea     save_name(pc),a0
+        lea     SAVE,a1
+        moveq   #3,d0                   /* BRMREAD */
+        bsr     buram
+        bcs.b   2f
+        move.w  #1,0x802C.w             /* COMSTAT6 = 1: there was a file */
+2:      move.w  #0x4252,0x802E.w        /* COMSTAT7 = 'BR' */
+        moveq   #0,d7                   /* the last flag done (the 68000 starts at 0) */
+        move.l  ticks,d5
+3:      move.b  MAINFLAG.w,d0           /* serve the save's chunks until 0x0700 */
+        cmp.b   d7,d0
+        bne.b   4f
+        move.l  ticks,d0
+        sub.l   d5,d0
+        cmpi.l  #300,d0                 /* ~5 s without a command: on */
+        bhs.b   drive
+        bra.b   3b
+4:      move.b  d0,d7
+        move.w  COMCMD0.w,d1
+        move.w  d1,d2
+        lsr.w   #8,d2
+        cmpi.w  #4,d2
+        bne.b   5f
+        bsr     get_chunk
+5:      move.b  d7,SUBFLAG.w
+        move.l  ticks,d5
+        cmpi.w  #7,d2
+        bne.b   3b
+
+drive:
         moveq   #3,d6                   /* DRVINIT, up to 3 times (cdfs.s InitCD) */
 1:      bsr     wait_ready
         lea     drv_parms(pc),a0
@@ -63,7 +113,6 @@ sp_main:
         bne.b   1b
 4:      move.w  #0x4F4B,COMSTAT0.w      /* 'OK' */
 
-        moveq   #0,d7                   /* the last flag done (the 68000 starts at 0) */
 loop:   move.b  MAINFLAG.w,d0
         cmp.b   d7,d0
         bne.b   cmd
@@ -79,6 +128,12 @@ cmd:    move.b  d0,d7
         beq.b   play_r
         cmpi.w  #2,d2
         beq.b   play_1
+        cmpi.w  #4,d2
+        beq.b   c_get
+        cmpi.w  #5,d2
+        beq.b   c_put
+        cmpi.w  #6,d2
+        beq.b   c_write
         cmpi.w  #3,d2
         beq.b   stop
 done:   move.b  d7,SUBFLAG.w
@@ -104,6 +159,44 @@ stop:   bsr     wait_ready
         move.w  #0x0002,d0              /* MSCSTOP */
         bsr     bios
         bra.b   done
+
+c_get:  bsr     get_chunk
+        bra     done
+c_put:  andi.w  #0xFF,d1                /* COMCMD1-6 -> chunk nn */
+        mulu.w  #12,d1
+        lea     SAVE,a0
+        adda.l  d1,a0
+        lea     0x8012.w,a1
+        move.l  (a1)+,(a0)+
+        move.l  (a1)+,(a0)+
+        move.l  (a1)+,(a0)+
+        bra     done
+c_write:
+        tst.b   bram_ok
+        beq     done
+        lea     save_param(pc),a0
+        lea     SAVE,a1
+        moveq   #4,d0                   /* BRMWRITE */
+        bsr     buram
+        bra     done
+
+| d1 = the command word: chunk (d1 & 0xFF) -> COMSTAT1-6
+get_chunk:
+        andi.w  #0xFF,d1
+        mulu.w  #12,d1
+        lea     SAVE,a0
+        adda.l  d1,a0
+        lea     0x8022.w,a1
+        move.l  (a0)+,(a1)+
+        move.l  (a0)+,(a1)+
+        move.l  (a0)+,(a1)+
+        rts
+
+| a backup RAM call (BIOS _BURAM), keeping d2-d7 / a2-a6 (as the stack's bram_call); C = 1 on an error
+buram:  movem.l d2-d7/a2-a6,-(sp)
+        jsr     BURAM.w
+        movem.l (sp)+,d2-d7/a2-a6       /* movem keeps the flags */
+        rts
 
 | a BIOS call that keeps d2-d7 / a2-a6 (the stack's scd.c saves them around every call)
 bios:   movem.l d2-d7/a2-a6,-(sp)
@@ -135,3 +228,11 @@ drv_parms:
         .align  2
 track:  .word   0
 ticks:  .long   0
+bram_ok: .byte  0
+save_name:
+        .ascii  "AVP32X_SAVE"           /* 11 characters, A-Z 0-9 _ */
+        .align  2
+save_param:
+        .ascii  "AVP32X_SAVE"
+        .byte   0                       /* normal mode (not protected) */
+        .word   BLOCKS

@@ -185,12 +185,43 @@ the PWM twice) at 23,011,360 / (1279 - 1) = 18,006 Hz, and its 240 Hz tick count
   music on the select screen (0.91), the title again for the briefing, nothing from the CD once the level loads;
   the level's effects through the PWM as before.
 
-**Not done / open:**
-- **Saves.** The game saves to Sega's SRAM at 0x200001 through `0xA130F1`, both with RV = 0: like the bank
-  switch, that cannot work with the 32X on, and on the EverDrive that SRAM would be bank 31, which is not to be used.
-  "Restore game" shows "NO GAME". The way to fix it: the Sega CD's backup RAM through the Sub-CPU program.
-- **No level music yet:** the build takes it (`--level`), the owner provides it.
-- **Console:** not run yet. ares is a filter, not a pass.
+## v2 (2 Dec 2026): saves in the Sega CD's backup RAM; the speed measured
+
+**Level music:** none, and none wanted - in the Jaguar game the levels have only their effects (the owner). The
+`--level` option is gone.
+
+**Saves.** The game keeps its whole save - the three "restore game" slots and the settings, 2,576 bytes - in work
+RAM at 0xFF9C50. It read it at boot from Sega's SRAM and wrote it a byte at a time with 68000 command 31 (the SH2's
+`0x0200DBB0` writes the 160 bytes it uses, only those that changed). Both with RV = 0: neither ever worked with the
+32X on. Now:
+- boot (0xFF9900 patched, `cd_load`): the Sub-CPU reads the file `AVP32X_SAVE` from the Sega CD's backup RAM
+  before it starts the drive and hands it over in 12-byte chunks through the command registers (`0x04nn`);
+  no file: the buffer stays as the reset cleared it ("NO GAME" three times);
+- command 31 (0xFF8B52 patched, `cd_dirty`): the game's own code has put the byte in the buffer; the write is
+  marked, and a second after the last one `hook_vb` sends the buffer, one chunk a frame (`0x05nn`, ~3.6 s), then
+  `0x0600`: the Sub-CPU writes the file (BIOS BRMWRITE, 41 blocks of the 125 free in the console's 8 KB).
+One file holds all three slots. ares: boot with no file - "NO GAME" x3; a test build (`AVP_TESTSAVE=1`) that writes a
+pattern when there is no file and writes back what it loaded: first boot the file is written (the pattern found in
+the backup RAM image), second boot it is read and written back unchanged - the load and the save both work. The game
+writing its save from a level was not reached in ares.
+
+**Why the game is slow - measured** (ares, the first training level, the Alien, `--stats`):
+
+| Timing | DETAIL HIGH | DETAIL LOW |
+|---|---|---|
+| console (`ARES_32X_TIMING=console`, calibrated against the console) | 12-13 pictures a second | 15 |
+| console, but the SH2s' cart reads free | 15-16 | - |
+| ares's own (no bus costs) | 15-16 | - |
+
+- It is the port's own renderer on the two SH2s, the same code as the cart ROM: nothing in v1 / v2 runs per frame
+  (the bank switch runs at loads, the music is on the Sega CD, the save at most once after a write).
+- Even with every memory access free it stays at 15-16: most of the time is the SH2s' arithmetic.
+- Cart reads cost the rest (12-13 -> 15-16): the SH2 program runs straight from the cart (only 0x764 bytes are put
+  in SDRAM), and every cache miss is a cart read. Moving the hot SH2 code into the 32X's SDRAM is the one speed-up
+  open from outside the renderer: at best ~20-25 %.
+- The game's own options help: DETAIL LOW gave 15 on console timing.
+
+**Open:** the console (not run yet); the speed-up above.
 
 ## Next
 

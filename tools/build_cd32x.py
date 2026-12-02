@@ -1,16 +1,17 @@
 #!/usr/bin/env python3
 """Build AvP CD32X from the AvP 32X ROM: a 14 MB cart for the Mega EverDrive PRO, and the disc with its music.
 
-    python3 tools/build_cd32x.py <Alien_vs_Predator_All.32x> <out_dir> [--level G:wav ...] [--name AvP_CD32X]
+    python3 tools/build_cd32x.py <Alien_vs_Predator_All.32x> <out_dir> [--name AvP_CD32X]
 
 What it does (README.md, "The CD32X build"):
   1. The cart: the game's groups repacked into banks 0-26 (28 banks = pages 0-6; page 7 never used). The three
      music groups (.ST: title, select, ending) are left out: they become CD audio tracks. Their rows in the group
      table now name one bank each (a marker the 68000 recognises), so the game's own code still runs unchanged.
-  2. The 68000: src/avp_md.s at cart 0x060000, and four patches into the game's 68000 program (reset, command 8,
-     command 47, the once-a-frame work); the Sub-CPU program src/avp_sub.s inside it.
+  2. The 68000: src/avp_md.s at cart 0x060000, and six patches into the game's 68000 program (reset, command 8,
+     command 47, the once-a-frame work, the save's load and its writes) plus one into the SH2's play_music; the
+     Sub-CPU program src/avp_sub.s inside it. The save goes to the Sega CD's backup RAM.
   3. The disc: track 1 data (a README only), track 2 title, 3 select, 4 ending - made from the game's own .ST
-     music (8-bit PCM at 9,003 Hz) - then one track per --level option: G = the level group (1-7), its music.
+     music (8-bit PCM at 9,003 Hz). The levels have no music: in the Jaguar game too, they have only the effects.
 Out: <out_dir>/<name>.32X, <name>.cue, <name>.bin. All of it is game data: it stays on your own disk.
 """
 import argparse, os, struct, subprocess, sys, tempfile, wave
@@ -24,7 +25,6 @@ BLOB_AT, BLOB_RAM = 0xF5A, 0xFF8000            # the game's 68000 program: cart 
 MOD_AT, MOD_68K = 0x060000, 0x8E0000           # src/avp_md.s: cart 0x060000, the 68000 sees 0x8E0000
 ST_RATE = 9003                                 # 23,011,360 Hz / (PWM cycle 1279 - 1) / 2: the 68000 mixer's rate
 MUSIC = {12: ('TITLE.ST', 2, 1), 13: ('SELECT.ST', 3, 1), 14: ('ENDING.ST', 4, 2)}   # group: file, track, how
-LEVEL_FIRST_TRACK = 5
 AS = 'm68k-linux-gnu-as'; LD = 'm68k-linux-gnu-ld'; OC = 'm68k-linux-gnu-objcopy'; NM = 'm68k-linux-gnu-nm'
 
 
@@ -59,7 +59,8 @@ def assemble(tmp):
     run(*asm, '-o', 'build/sub.o', os.path.join(src, 'avp_sub.s'))
     run(LD, '-Ttext', '0x6000', '-o', 'build/sub.elf', 'build/sub.o')
     run(OC, '-O', 'binary', 'build/sub.elf', 'build/avp_sub.bin')
-    run(*asm, '-I', tmp, '-o', 'build/md.o', os.path.join(src, 'avp_md.s'))
+    test = ['--defsym', 'TESTSAVE=1'] if os.environ.get('AVP_TESTSAVE') == '1' else []   # a test build only
+    run(*asm, *test, '-I', tmp, '-o', 'build/md.o', os.path.join(src, 'avp_md.s'))
     run(*asm, '-o', 'build/kos.o', os.path.join(src, 'kos.s'))
     run(LD, '-Ttext', hex(MOD_68K), '-e', '_start', '-o', 'build/md.elf', 'build/md.o', 'build/kos.o')
     run(OC, '-O', 'binary', 'build/md.elf', 'build/md.bin')
@@ -90,7 +91,6 @@ def st_to_wav(data, path, loops):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('rom'); ap.add_argument('out')
-    ap.add_argument('--level', action='append', default=[], help='G:file.wav - level group G (1-7) plays this')
     ap.add_argument('--name', default='AvP_CD32X')
     a = ap.parse_args()
     d = open(a.rom, 'rb').read()
@@ -128,15 +128,8 @@ def main():
     if rom[MOD_AT:MOD_AT + len(mod)] != b'\xff' * len(mod) and any(rom[MOD_AT:MOD_AT + len(mod)]):
         sys.exit('cart 0x060000 is not free')
     st = b''.join(bytes((g, MUSIC[g][1], MUSIC[g][2])) for g in (12, 13, 14)) + b'\xff'
-    lvl, wavs_level = b'', []
-    for i, opt in enumerate(a.level):
-        g, wav = opt.split(':', 1); g = int(g)
-        if not 1 <= g <= 7:
-            sys.exit('--level: a level group is 1-7')
-        lvl += bytes((new_of[groups[g][0]], LEVEL_FIRST_TRACK + i, 1)); wavs_level.append(wav)
-    lvl += b'\xff'
     mod = bytearray(mod)
-    for name, t in (('st_table', st), ('lvl_table', lvl)):
+    for name, t in (('st_table', st),):
         o = sym[name] - MOD_68K
         mod[o:o + len(t)] = t
     rom[MOD_AT:MOD_AT + len(mod)] = mod
@@ -147,6 +140,10 @@ def main():
     patch(rom, 0x82A, bytes.fromhex('7000323c3fff'), J(sym['cd_boot']))
     patch(rom, blob(0xFF8C70), bytes.fromhex('207c00a15122'), J(sym['hook47']))
     patch(rom, blob(0xFF9740), bytes.fromhex('4a79ffffc768'), JS(sym['hook_vb']))
+    # the save: its read at boot (Sega's SRAM, RV = 0: never worked with the 32X on) -> the backup RAM, then on at
+    # 0xFF992C; command 31's SRAM write -> mark it for the backup RAM, then on at 0xFF8B80 (COMM0 = 0, done)
+    patch(rom, blob(0xFF9900), bytes.fromhex('13fc000100a130f1'), JS(sym['cd_load']) + bytes.fromhex('6024'))
+    patch(rom, blob(0xFF8B52), bytes.fromhex('13fc000100a130f1'), JS(sym['cd_dirty']) + bytes.fromhex('6026'))
     # command 8: jsr hook8 (d1 = bank, a1 = the slot's register), then the write with RV = 1, COMM0 = 0, done
     old8 = rom[blob(0xFF8FAC):blob(0xFF8FAC) + 38]
     if bytes(old8[:6]) != bytes.fromhex('323900a15122') or bytes(old8[-4:]) != bytes.fromhex('6000f7fa'):
@@ -175,7 +172,6 @@ def main():
             secs = st_to_wav(file_bytes(MUSIC[g][0]), p, loops)
             print(f'track {MUSIC[g][1]}: {MUSIC[g][0]} {secs:.0f} s')
             tracks.append(p)
-        tracks += wavs_level
         iso_dir = os.path.join(tmp, 'iso'); os.makedirs(iso_dir)
         open(os.path.join(iso_dir, 'README.TXT'), 'w').write(
             'AvP CD32X - the music disc. Start AvP_CD32X.32X from the Mega EverDrive PRO.\r\n')
