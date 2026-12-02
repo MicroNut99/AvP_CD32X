@@ -89,3 +89,12 @@ access made free it reached only 15-16, so the time is the SH2s' own arithmetic 
   we moved it. Not your bug - only a rule for MD+ builds.
 
 That is all we found. Nothing else in the game misbehaved in our runs.
+
+## How the fixes were made
+
+It's all in `archive/`:
+
+1. Black dots (`archive/src/avp_pal.s`): the places where his code writes the palette now write to a spare copy instead. At each frame swap, the new code waits for the blank between frames and copies the colours into the 32X's palette.
+2. Bank switching (`archive/src/avp_mdp.s`): his bank-switch command now sets the control bit the EverDrive needs, changes the bank, and clears the bit again. That code runs from the 68000's work RAM.
+3. Save (`avp_mdp.s`): his save read and write now use the EverDrive's save bank instead of Sega's standard save memory.
+4. Size (`archive/tools/build_cd32x.py`): this script takes his 17 MB ROM, takes out the music, repacks the rest into 14 MB and applies all the patches. His music files are turned into CD audio tracks for MD+.
