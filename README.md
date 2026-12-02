@@ -1,4 +1,4 @@
-# AvP 32XCD
+# AvP CD32X
 
 Research into running **Alien vs Predator 32X** (the homebrew 32X port of the Atari Jaguar game: header
 `TZAR 2026.NOV`, `GM AVP32X-00`) as a **CD32X** game on the stack of
