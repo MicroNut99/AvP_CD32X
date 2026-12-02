@@ -84,14 +84,46 @@ still the Jaguar game's walls-and-flats engine. **.ST**, **.RS**, **.S32**: not 
 5. **The bank switch.** On the cart it is the SSF mapper's registers, written by the 68000. Under the CD32X stack the
    group switch becomes a load from the disc; where the game does its switch, and how its window offsets map onto the
    stack's pages, is not found yet.
-6. **No music.** The game is PWM only. A CD32X disc can add CD audio tracks.
+6. **The music is PCM in the cart** (the `.ST` files, below), played through the PWM; it can become CD audio tracks.
 7. **Saves** go to the cart's save RAM (0x200001); on CD32X that needs a home (the Mega CD's backup RAM, or the
    EverDrive's, outside page 7).
 
+## Found 1 Dec 2026 (second pass): the bank switch, and where the audio is
+
+**The bank switch, end to end.**
+- SH2 `map_group(group)` at **0x0200D838**: reads the group's row at 0x0202B060, compares each slot with a shadow in
+  SDRAM (0x06025F64: the group last mapped there + 1), and for each slot that changes calls `set_bank(slot, bank)`
+  at **0x02004FDC**. Called from two places (0x0200D8E6, 0x0200D9D8). If anything changed it ends at 0x0200500C:
+  the slave is told through COMM4 to purge its cache, and the master purges its own.
+- `set_bank` sends the 68000 **command 8**: COMM0 = `0x0800 | slot`, COMM2 = bank; it waits for COMM0 = 0 before
+  and after, in a loop that runs from the cart (cached after its first pass).
+- The 68000's command table (COMM0's high byte, 48 entries at 0xFF872A in work RAM): command 8 writes COMM2's bank
+  to `0xA130F1 + 2 x slot`, the SSF bank register, and clears COMM0. Commands 1, 2, 4, 23, 33-39 and 43 go to the
+  same do-nothing entry.
+
+So **one SH2 routine and one 68000 command** decide which data the game sees; every group change passes through
+them. That is the place to add a CD load or a CD audio track.
+
+**The audio.**
+- **The `.ST` files are the music, as 8-bit unsigned PCM:** header `ST`, the sample count, a loop point, 0; then
+  the samples (a smooth wave around 0x80, mean step 2.7 between samples). TITLE.ST 1,305,330 samples, loop at
+  674,518; SELECT.ST 43,538 (loop 32,647); ENDING.ST 1,350,450. Sample rate not measured yet. **Together 7 banks
+  (3.5 MB): groups 12, 13, 14.**
+- **SFX.RS is the sound effects:** 96 sounds, 769,589 bytes, the longest 38,230 bytes, some with loop points (`RS`,
+  the count, then offset / length / loop per sound). SFXF.RS: 3 more. They are mixed live by the SH2s, several at
+  once. CD audio plays one track at a time, after a seek, so the effects stay where they are.
+
+**What that does to the size.** With the three `.ST` groups as CD audio tracks the game needs **27 banks**: bank 0,
+the sprites (2), the sounds (2), the levels (14), the characters (3), the pictures (4), the terminals (1). The CD32X
+layout's pages 0-6 are 28 banks. **It fits with one bank to spare**, nothing loaded from the disc during play, and
+the disc carries the music: the game's own (from the `.ST` files) and the owner's new tracks.
+
 ## Next
 
-1. Find the group switch in the 68000 program and in the SH2 code (who asks, how, where the 68000 writes the SSF
-   registers).
-2. The SH2 program's SDRAM and the 68000's work RAM against the stack's maps (BootCamp docs/04).
-3. Run the ROM in ares as it is, as the reference for everything that follows.
-4. A first CD32X build: bank 0, group 0 and group 11 resident, one level group loaded from the disc.
+1. The `.ST` player on the SH2: how it starts, whether the title waits for the music's end, the sample rate. Then
+   the change: at `map_group(12 / 13 / 14)` play a CD track instead, and give the player a short silent stream.
+2. A 27-bank ROM: the groups moved into banks 0-27 and the group table at 0x0202B060 rewritten (the files keep
+   their window addresses, so the `.L32` pointers stay right).
+3. The 68000 side for the Sega CD: start it from the cartridge (as the EverDrive launcher `edcd_md.s` does) and a
+   CD audio command. The 68000's program is at 0xFF8000-0xFF9B6C, clear of the CD BIOS (0xFFF700 and up).
+4. Saves (0x200001) to a home outside bank 31. Before any of it: run the ROM in ares as it is, as the reference.
