@@ -2,7 +2,7 @@
 
 > **The record of the work on the AvP 32X ROM** (1-2 Dec 2026): taking it apart, the Sega CD build (v1, v2), the MD+
 > build (`tools/build_cd32x.py --mdp`) and its fixes. What was found is summed up in
-> [../docs/03_FINDINGS.md](../docs/03_FINDINGS.md); the repository is now the 14 MB MD+ template (../README.md).
+> [../docs/03_TZAR_FINDINGS.md](../docs/03_TZAR_FINDINGS.md); the repository is now the 14 MB MD+ template (../README.md).
 
 Research into running **Alien vs Predator 32X** (the homebrew 32X port of the Atari Jaguar game: header
 `TZAR 2026.NOV`, `GM AVP32X-00`) as a **CD32X** game on the stack of

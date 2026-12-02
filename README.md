@@ -55,7 +55,7 @@ in docs/02.
 | `tools/mkmusic.py`, `make_mixed_cd2.py`, `mktones.py` | the MD+ .cue/.bin from WAVs; test tones |
 | `docs/01_TEMPLATE.md` | how it works: the memory map, the commands |
 | `docs/02_RULES.md` | the console's rules for the EverDrive PRO, 32X and MD+ |
-| `docs/03_FINDINGS.md` | the findings in the AvP 32X ROM, and what was done about them |
+| `docs/03_TZAR_FINDINGS.md` | the findings in the AvP 32X ROM, and what was done about them |
 | `docs/reference/` | MD+ and SD-card findings from other CD32X games (BootCamp, Dracula X, Metal Slug, Rayman) |
 | `archive/` | the earlier patches to the AvP 32X ROM (the MD+ build of it) |
 
