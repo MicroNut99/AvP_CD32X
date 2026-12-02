@@ -201,7 +201,7 @@
 ! entered.
 !-----------------------------------------------------------------------
 
-        .incbin "src-md/rt_md.bin"      /* the test's 68000 program (src-md/rt_md.s), at 0x880800 */
+        .incbin "md_main.bin"           /* the template's 68000 program (md/md_main.s, built into build/), at 0x880800 */
 
         .section .sdata
 

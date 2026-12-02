@@ -153,7 +153,7 @@ def main():
     ap.add_argument('rom'); ap.add_argument('out')
     ap.add_argument('--name')
     ap.add_argument('--mdp', action='store_true', help='the MD+ build: SD-card music, bank-31 save, no Sega CD')
-    ap.add_argument('--base', type=int, default=0, help='--mdp: this ROM in the cart from bank BASE (1: the dual-core cart)')
+    ap.add_argument('--base', type=int, default=0, help='--mdp: this ROM in the cart from bank BASE (default 0)')
     a = ap.parse_args()
     a.name = a.name or ('AvP_MDP' if a.mdp else 'AvP_CD32X')
     d = open(a.rom, 'rb').read()

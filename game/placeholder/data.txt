@@ -1,0 +1,4 @@
+# the game's data in the cart: bank offset file (the file relative to this folder, or build/ for generated ones)
+# bank 0 holds the program; banks 1-27 are the game's (512 KB each). 0x03F7F6-0x03FFFF of bank 0 stays free (MD+).
+1  0x000000  bank1.txt
+27 0x000000  bank27.txt

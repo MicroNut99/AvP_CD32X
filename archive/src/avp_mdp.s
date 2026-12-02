@@ -22,8 +22,8 @@
 | Command 31 is the only writer (the SH2 sends the bytes that changed, one a command, and waits for each): the
 | byte and the new sum go to the bank inside it, with the SH2 master waiting, as every cart access with RV = 1.
 | Registers: the game's command handlers may change d0, d1, a0, a1 only; everything else is saved here.
-        .ifndef W0BANK                  /* the bank this ROM's start is in: 0, or 1 in the dual-core cart */
-        .equ    W0BANK, 0               /* (tools/build_duo.py: the render test in bank 0) */
+        .ifndef W0BANK                  /* the bank this ROM's start is in (build_cd32x.py --base) */
+        .equ    W0BANK, 0
         .endif
         .equ    CTRL0, 0x8000+W0BANK    /* CTRL0: P, window 0 = this ROM's bank 0 */
         .equ    CTRL0W, 0xA000+W0BANK   /* the same with W */
