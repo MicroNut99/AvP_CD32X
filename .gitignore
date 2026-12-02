@@ -11,3 +11,4 @@ build/
 work/
 *.png
 *.wav
+__pycache__/
