@@ -5,6 +5,20 @@ everything here was found by disassembling it and running it - in ares (the owne
 timing) and on the owner's console with a Mega EverDrive PRO. Our fixes were patches to the ROM; in your source
 each one is a few lines. Where something is a property of the EverDrive rather than a mistake, it says so.
 
+## Finding these places in your source
+
+The addresses above are where the code sits in the ROM we had (an SH2 address 0x020xxxxx is ROM offset 0xxxxxx;
+the 68000's 0xFFxxxx addresses are code your program copies into work RAM). If your build makes a map file
+(`-Wl,-Map=...`) or you run `sh-elf-objdump -d` on your .elf, those addresses give you the function names
+directly - as long as the source is the one that built this ROM. Otherwise, search your source for:
+
+| Bug | Search for |
+|---|---|
+| 1. black dots | `4200` (the palette: 0x20004200, or a name like `MARS_CRAM` / `palette`); every write to it outside the frame swap |
+| 2. bank switching | `A130F` (0xA130F3-FF, the bank registers), in the 68000 code for command 8 |
+| 3. the save | `A130F1` and `200001` (Sega's save RAM switch and address), in the 68000 code for commands 30 / 31 and at boot |
+| 5. SH2 code in the cart | the copy of your SH2 code to SDRAM (`0x06000000` / `0x26000000`, 0x764 bytes) and your linker script's sections |
+
 ## 1. Black dots and wrong colours in the pictures - a real bug
 
 **What happens.** The palette loaders and the fade write the 32X's palette (CRAM, 0x20004200) while the
