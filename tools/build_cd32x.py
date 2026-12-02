@@ -1,0 +1,190 @@
+#!/usr/bin/env python3
+"""Build AvP CD32X from the AvP 32X ROM: a 14 MB cart for the Mega EverDrive PRO, and the disc with its music.
+
+    python3 tools/build_cd32x.py <Alien_vs_Predator_All.32x> <out_dir> [--level G:wav ...] [--name AvP_CD32X]
+
+What it does (README.md, "The CD32X build"):
+  1. The cart: the game's groups repacked into banks 0-26 (28 banks = pages 0-6; page 7 never used). The three
+     music groups (.ST: title, select, ending) are left out: they become CD audio tracks. Their rows in the group
+     table now name one bank each (a marker the 68000 recognises), so the game's own code still runs unchanged.
+  2. The 68000: src/avp_md.s at cart 0x060000, and four patches into the game's 68000 program (reset, command 8,
+     command 47, the once-a-frame work); the Sub-CPU program src/avp_sub.s inside it.
+  3. The disc: track 1 data (a README only), track 2 title, 3 select, 4 ending - made from the game's own .ST
+     music (8-bit PCM at 9,003 Hz) - then one track per --level option: G = the level group (1-7), its music.
+Out: <out_dir>/<name>.32X, <name>.cue, <name>.bin. All of it is game data: it stays on your own disk.
+"""
+import argparse, os, struct, subprocess, sys, tempfile, wave
+import numpy as np
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+BANK = 0x80000
+GROUPS_AT, DIR_AT = 0x2B060, 0x2B0B0
+BLOB_AT, BLOB_RAM = 0xF5A, 0xFF8000            # the game's 68000 program: cart 0xF5A -> work RAM 0xFF8000
+MOD_AT, MOD_68K = 0x060000, 0x8E0000           # src/avp_md.s: cart 0x060000, the 68000 sees 0x8E0000
+ST_RATE = 9003                                 # 23,011,360 Hz / (PWM cycle 1279 - 1) / 2: the 68000 mixer's rate
+MUSIC = {12: ('TITLE.ST', 2, 1), 13: ('SELECT.ST', 3, 1), 14: ('ENDING.ST', 4, 2)}   # group: file, track, how
+LEVEL_FIRST_TRACK = 5
+AS = 'm68k-linux-gnu-as'; LD = 'm68k-linux-gnu-ld'; OC = 'm68k-linux-gnu-objcopy'; NM = 'm68k-linux-gnu-nm'
+
+
+def patch(d, at, old, new):
+    if bytes(d[at:at + len(old)]) != old:
+        sys.exit(f'patch at {at:#x}: expected {old.hex()}, found {bytes(d[at:at + len(old)]).hex()}')
+    assert len(new) <= len(old)
+    d[at:at + len(new)] = new
+
+
+def blob(addr):                                # cart offset of a work-RAM address of the game's 68000 program
+    return BLOB_AT + addr - BLOB_RAM
+
+
+def read_tables(d):
+    groups = {g: tuple(d[GROUPS_AT + 4 * g:GROUPS_AT + 4 * g + 3]) for g in range(19)}
+    files, o = [], DIR_AT
+    while True:
+        n = d[o:o + 14].split(b'\0')[0]
+        if not n or not all(32 < c < 127 for c in n):
+            break
+        g, a, s = struct.unpack('>HII', d[o + 14:o + 24])
+        files.append((n.decode(), g, a, s)); o += 24
+    return groups, files
+
+
+def assemble(tmp):
+    src = os.path.join(ROOT, 'src')
+    b = os.path.join(tmp, 'build'); os.makedirs(b, exist_ok=True)
+    run = lambda *a: subprocess.run(a, check=True, cwd=tmp)
+    asm = [AS, '-m68000', '--register-prefix-optional']
+    run(*asm, '-o', 'build/sub.o', os.path.join(src, 'avp_sub.s'))
+    run(LD, '-Ttext', '0x6000', '-o', 'build/sub.elf', 'build/sub.o')
+    run(OC, '-O', 'binary', 'build/sub.elf', 'build/avp_sub.bin')
+    run(*asm, '-I', tmp, '-o', 'build/md.o', os.path.join(src, 'avp_md.s'))
+    run(*asm, '-o', 'build/kos.o', os.path.join(src, 'kos.s'))
+    run(LD, '-Ttext', hex(MOD_68K), '-e', '_start', '-o', 'build/md.elf', 'build/md.o', 'build/kos.o')
+    run(OC, '-O', 'binary', 'build/md.elf', 'build/md.bin')
+    sym = {}
+    for line in subprocess.run([NM, os.path.join(b, 'md.elf')], capture_output=True, text=True).stdout.splitlines():
+        p = line.split()
+        if len(p) == 3:
+            sym[p[2]] = int(p[0], 16)
+    return open(os.path.join(b, 'md.bin'), 'rb').read(), sym
+
+
+def st_to_wav(data, path, loops):
+    """an .ST stream (header 'ST', samples, loop point, 0; 8-bit unsigned) -> 44.1 kHz 16-bit stereo; the part
+    after the loop point repeated `loops` more times (a CD track repeats from its start, the game from the loop)"""
+    n, loop = struct.unpack('>II', data[4:12])
+    s = np.frombuffer(data[16:16 + n], dtype=np.uint8).astype(np.float64) - 128.0
+    if loop and loops:
+        s = np.concatenate([s] + [s[loop:]] * loops)
+    t = np.arange(int(len(s) * 44100 / ST_RATE)) * (ST_RATE / 44100)
+    y = np.interp(t, np.arange(len(s)), s) * 200.0
+    y = np.clip(y, -32768, 32767).astype('<i2')
+    with wave.open(path, 'wb') as w:
+        w.setnchannels(2); w.setsampwidth(2); w.setframerate(44100)
+        w.writeframes(np.repeat(y, 2).tobytes())
+    return len(y) / 44100
+
+
+def main():
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument('rom'); ap.add_argument('out')
+    ap.add_argument('--level', action='append', default=[], help='G:file.wav - level group G (1-7) plays this')
+    ap.add_argument('--name', default='AvP_CD32X')
+    a = ap.parse_args()
+    d = open(a.rom, 'rb').read()
+    if len(d) != 34 * BANK or d[0x180:0x18C] != b'GM AVP32X-00':
+        sys.exit('not the 17 MB AvP 32X ROM (GM AVP32X-00) this tool knows')
+    groups, files = read_tables(d)
+    os.makedirs(a.out, exist_ok=True)
+
+    # 1. the banks: 0 stays, then every group but the music in group order
+    new_of, nb = {0: 0}, 1
+    for g in range(19):
+        if g in MUSIC:
+            continue
+        first, count, slot = groups[g]
+        for k in range(count):
+            new_of[first + k] = nb; nb += 1
+    assert nb <= 28, nb
+    rom = bytearray(b'\xff' * 28 * BANK)
+    for old, new in new_of.items():
+        rom[new * BANK:(new + 1) * BANK] = d[old * BANK:(old + 1) * BANK]
+    for g in range(19):
+        first, count, slot = groups[g]
+        if g in MUSIC:
+            row = (0, 0, 4)                      # no banks: map_group maps nothing (its loop runs 0 times)
+        else:
+            row = (new_of[first], count, slot)
+        rom[GROUPS_AT + 4 * g:GROUPS_AT + 4 * g + 3] = bytes(row)
+    rom[0x1A4:0x1A8] = struct.pack('>I', 28 * BANK - 1)          # the ROM's end in the header
+
+    # 2. the 68000
+    with tempfile.TemporaryDirectory() as tmp:
+        mod, sym = assemble(tmp)
+    if len(mod) > 0x10000:
+        sys.exit('the 68000 module is too big')
+    if rom[MOD_AT:MOD_AT + len(mod)] != b'\xff' * len(mod) and any(rom[MOD_AT:MOD_AT + len(mod)]):
+        sys.exit('cart 0x060000 is not free')
+    st = b''.join(bytes((g, MUSIC[g][1], MUSIC[g][2])) for g in (12, 13, 14)) + b'\xff'
+    lvl, wavs_level = b'', []
+    for i, opt in enumerate(a.level):
+        g, wav = opt.split(':', 1); g = int(g)
+        if not 1 <= g <= 7:
+            sys.exit('--level: a level group is 1-7')
+        lvl += bytes((new_of[groups[g][0]], LEVEL_FIRST_TRACK + i, 1)); wavs_level.append(wav)
+    lvl += b'\xff'
+    mod = bytearray(mod)
+    for name, t in (('st_table', st), ('lvl_table', lvl)):
+        o = sym[name] - MOD_68K
+        mod[o:o + len(t)] = t
+    rom[MOD_AT:MOD_AT + len(mod)] = mod
+    J = lambda target: b'\x4e\xf9' + struct.pack('>I', target)         # jmp abs.l
+    JS = lambda target: b'\x4e\xb9' + struct.pack('>I', target)        # jsr abs.l
+    # the SH2's play_music (0x0200E57C): its cmd 47 sends the music's group (r8) in place of the volume 22
+    patch(rom, 0xE5C8, bytes.fromhex('e516'), bytes.fromhex('6583'))
+    patch(rom, 0x82A, bytes.fromhex('7000323c3fff'), J(sym['cd_boot']))
+    patch(rom, blob(0xFF8C70), bytes.fromhex('207c00a15122'), J(sym['hook47']))
+    patch(rom, blob(0xFF9740), bytes.fromhex('4a79ffffc768'), JS(sym['hook_vb']))
+    # command 8: jsr hook8 (d1 = bank, a1 = the slot's register), then the write with RV = 1, COMM0 = 0, done
+    old8 = rom[blob(0xFF8FAC):blob(0xFF8FAC) + 38]
+    if bytes(old8[:6]) != bytes.fromhex('323900a15122') or bytes(old8[-4:]) != bytes.fromhex('6000f7fa'):
+        sys.exit('command 8 is not where it was')
+    new8 = (JS(sym['hook8']) + bytes.fromhex('08f9000000a15107') + bytes.fromhex('3281')
+            + bytes.fromhex('08b9000000a15107') + bytes.fromhex('33fc000000a15120') + bytes.fromhex('6000f7fc')
+            + bytes.fromhex('4e71'))
+    assert len(new8) == 38
+    rom[blob(0xFF8FAC):blob(0xFF8FAC) + 38] = new8
+    # the header checksum (0x18E), as the Mega Drive's: the words from 0x200 on
+    w = np.frombuffer(bytes(rom[0x200:]), dtype='>u2')
+    rom[0x18E:0x190] = struct.pack('>H', int(w.sum(dtype=np.uint64)) & 0xFFFF)
+    open(os.path.join(a.out, a.name + '.32X'), 'wb').write(rom)
+
+    # 3. the disc
+    with tempfile.TemporaryDirectory() as tmp:
+        byname = {f[0]: f for f in files}
+        def file_bytes(n):
+            _, g, addr, size = byname[n]
+            first, count, slot = groups[g]
+            at = first * BANK + (addr - 0x02000000 - slot * BANK)
+            return d[at:at + size]
+        tracks = []
+        for g, loops in ((12, 2), (13, 150), (14, 0)):
+            p = os.path.join(tmp, f'track{MUSIC[g][1]:02d}.wav')
+            secs = st_to_wav(file_bytes(MUSIC[g][0]), p, loops)
+            print(f'track {MUSIC[g][1]}: {MUSIC[g][0]} {secs:.0f} s')
+            tracks.append(p)
+        tracks += wavs_level
+        iso_dir = os.path.join(tmp, 'iso'); os.makedirs(iso_dir)
+        open(os.path.join(iso_dir, 'README.TXT'), 'w').write(
+            'AvP CD32X - the music disc. Start AvP_CD32X.32X from the Mega EverDrive PRO.\r\n')
+        iso = os.path.join(tmp, 'data.iso')
+        subprocess.run(['genisoimage', '-quiet', '-V', 'AVP_CD32X', '-o', iso, iso_dir], check=True)
+        subprocess.run([sys.executable, os.path.join(HERE, 'make_mixed_cd2.py'), iso, *tracks,
+                        '--out', os.path.join(a.out, a.name)], check=True)
+    print('cart: banks', nb, 'of 28')
+
+
+if __name__ == '__main__':
+    main()

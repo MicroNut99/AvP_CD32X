@@ -118,6 +118,80 @@ the sprites (2), the sounds (2), the levels (14), the characters (3), the pictur
 layout's pages 0-6 are 28 banks. **It fits with one bank to spare**, nothing loaded from the disc during play, and
 the disc carries the music: the game's own (from the `.ST` files) and the owner's new tracks.
 
+## The CD32X build (v1, 1-2 Dec 2026)
+
+```
+python3 tools/build_cd32x.py <Alien_vs_Predator_All.32x> <out_dir> [--level G:music.wav ...]
+```
+
+Needs `m68k-linux-gnu-as/ld/objcopy` (Debian `binutils-m68k-linux-gnu`), `genisoimage`, Python with numpy. Out:
+`AvP_CD32X.32X` (14 MB, for the Mega EverDrive PRO), `AvP_CD32X.cue` / `.bin` (the disc, to burn). Everything it
+writes is game data: it stays on your own disk.
+
+**The cart** - 28 banks, pages 0-6, page 7 untouched:
+
+| Bank | Holds |
+|---|---|
+| 0 | the program, as it was, plus `src/avp_md.s` at 0x060000 |
+| 1-2 | sprites (group 0) |
+| 3-16 | the levels (groups 1-7) |
+| 17-19 | the characters (groups 8-10) |
+| 20-21 | the sounds (group 11) |
+| 22-25 | the pictures (groups 15-17) |
+| 26 | the computer terminals (group 18) |
+| 27 | free |
+
+Groups 12-14 (the `.ST` music) have no banks any more: their rows say "0 banks", so the game's `map_group` maps
+nothing for them. Every other file reads back byte for byte the same through the new group table (checked).
+
+**The changes to the game's code** (each checks the bytes it replaces before it writes):
+
+| Where | Was | Now |
+|---|---|---|
+| cart 0x82A (68000 reset) | `moveq #0,d0 / move.w #0x3FFF,d1` | `jmp cd_boot`: the Sega CD's Sub-CPU started from the cartridge, as the BootCamp's `edboot/edcd_md.s` does (its BIOS unpacked from the Sega CD's ROM into PRG-RAM, `src/avp_sub.s` at 0x6000), then back |
+| 0xFF8FAC (68000 command 8, the bank switch) | the bank written to `0xA130F1 + 2 x slot`, a byte, RV = 0 | the same bank as a word to `0xA130F0 + 2 x slot` **with RV = 1** (`hook8` works out the address) |
+| 0xFF8C70 (68000 command 47, music) | start the `.ST` stream at cart 0x200000 / stop it | `hook47`: the music's group comes in COMM2; a CD track is played instead, the stream never starts; "stop" stops the CD too |
+| 0xFF9740 (the main loop's once-a-frame work) | `tst.w 0xFFFFC768` | `jsr hook_vb`: the Sub-CPU's level 2 interrupt (its BIOS counts on one a frame), then the same `tst` |
+| SH2 0x0200E5C8 (`play_music`) | `mov #22,r5` (the stream's volume) | `mov r8,r5`: command 47 carries the music's group (12 / 13 / 14) |
+
+**Why command 8 had to change: the ROM as it is cannot switch banks on a Sega 32X with the EverDrive PRO.** With the
+32X on, the cart takes register writes only while RV = 1 (CD32X-BootCamp docs/12, measured on the console 25 Oct
+2026; ares models it). The game writes its bank registers with RV = 0, so in ares the original ROM never switches
+a bank: the intro pictures and the menu come out as noise, the levels cannot load. The write is now made from the
+game's own work-RAM code with RV = 1, as the BootCamp's launcher writes the same registers. During those few
+microseconds an SH2 reading the cart on the EverDrive gets garbage, not a wait (`edsave3`); the switches happen at
+loads, when the master waits on COMM0 in a cached loop.
+
+**The music.** The Sub-CPU program (`src/avp_sub.s`) takes "play track n repeating / once / stop" from the 68000
+(COMCMD0 + the main flag) and makes the BIOS calls the stack makes (DRVINIT and the track list, CDCSTOP, MSCSTOP,
+FDRSET, MSCPLAYR / MSCPLAY1). The disc:
+
+| Track | What | From |
+|---|---|---|
+| 1 | data: `README.TXT` only | - |
+| 2 | title (the menu and the briefings), repeating | TITLE.ST: the whole stream, then its loop part twice more (4:45) |
+| 3 | character select, repeating | SELECT.ST: its start, then its 1.2 s loop to 3:06 |
+| 4 | ending, once | ENDING.ST (2:30) |
+| 5 ... | a level group's music, repeating (`--level G:file.wav`, in that order) | the owner's |
+
+The `.ST` sample rate is 9,003 Hz: the 68000's mixer runs once per two PWM samples (each mixed value is written to
+the PWM twice) at 23,011,360 / (1279 - 1) = 18,006 Hz, and its 240 Hz tick counts 37.51 passes - 9,003 / 240.
+
+**ares (the owner's `ares_android`, `neo68k-model` branch, `--machine cd32x --ramcart-type everdrive
+--ramcart-boot AvP_CD32X.32X`, US BIOS), 2 Dec 2026:**
+- the intro (Tzar, the USCM logo, the transmission with its pictures), the menu with its picture, character select
+  (Alien), the briefing, the training level: all drawn, the level running at 15-16 pictures a second;
+- the sound recorded and compared with the `.ST` data: the title music from ~5 s (correlation 0.99), the select
+  music on the select screen (0.91), the title again for the briefing, nothing from the CD once the level loads;
+  the level's effects through the PWM as before.
+
+**Not done / open:**
+- **Saves.** The game saves to Sega's SRAM at 0x200001 through `0xA130F1`, both with RV = 0: like the bank
+  switch, that cannot work with the 32X on, and on the EverDrive that SRAM would be bank 31, which is not to be used.
+  "Restore game" shows "NO GAME". The way to fix it: the Sega CD's backup RAM through the Sub-CPU program.
+- **No level music yet:** the build takes it (`--level`), the owner provides it.
+- **Console:** not run yet. ares is a filter, not a pass.
+
 ## Next
 
 1. The `.ST` player on the SH2: how it starts, whether the title waits for the music's end, the sample rate. Then
