@@ -2,6 +2,7 @@
 """Build AvP CD32X from the AvP 32X ROM: a 14 MB cart for the Mega EverDrive PRO, and the disc with its music.
 
     python3 tools/build_cd32x.py <Alien_vs_Predator_All.32x> <out_dir> [--name AvP_CD32X]
+    python3 tools/build_cd32x.py <Alien_vs_Predator_All.32x> <out_dir> --mdp [--name AvP_MDP]
 
 What it does (README.md, "The CD32X build"):
   1. The cart: the game's groups repacked into banks 0-26 (28 banks = pages 0-6; page 7 never used). The three
@@ -12,6 +13,9 @@ What it does (README.md, "The CD32X build"):
      Sub-CPU program src/avp_sub.s inside it. The save goes to the Sega CD's backup RAM.
   3. The disc: track 1 data (a README only), track 2 title, 3 select, 4 ending - made from the game's own .ST
      music (8-bit PCM at 9,003 Hz). The levels have no music: in the Jaguar game too, they have only the effects.
+--mdp: the MD+ build (README.md, "The MD+ build"): the same cart and disc image, but src/avp_mdp.s in place of
+avp_md.s - the music from the EverDrive PRO's SD card through MD+, the save in the EverDrive's bank 31 (its .srm),
+the Sega CD never started (no reset or once-a-frame patch). F234.PIC moves out of 0x03F7F6-0x03FFFF (MD+'s registers).
 Out: <out_dir>/<name>.32X, <name>.cue, <name>.bin. All of it is game data: it stays on your own disk.
 """
 import argparse, os, struct, subprocess, sys, tempfile, wave
@@ -51,18 +55,22 @@ def read_tables(d):
     return groups, files
 
 
-def assemble(tmp):
+def assemble(tmp, mdp=False):
     src = os.path.join(ROOT, 'src')
     b = os.path.join(tmp, 'build'); os.makedirs(b, exist_ok=True)
     run = lambda *a: subprocess.run(a, check=True, cwd=tmp)
     asm = [AS, '-m68000', '--register-prefix-optional']
-    run(*asm, '-o', 'build/sub.o', os.path.join(src, 'avp_sub.s'))
-    run(LD, '-Ttext', '0x6000', '-o', 'build/sub.elf', 'build/sub.o')
-    run(OC, '-O', 'binary', 'build/sub.elf', 'build/avp_sub.bin')
-    test = ['--defsym', 'TESTSAVE=1'] if os.environ.get('AVP_TESTSAVE') == '1' else []   # a test build only
-    run(*asm, *test, '-I', tmp, '-o', 'build/md.o', os.path.join(src, 'avp_md.s'))
-    run(*asm, '-o', 'build/kos.o', os.path.join(src, 'kos.s'))
-    run(LD, '-Ttext', hex(MOD_68K), '-e', '_start', '-o', 'build/md.elf', 'build/md.o', 'build/kos.o')
+    if mdp:
+        run(*asm, '-o', 'build/md.o', os.path.join(src, 'avp_mdp.s'))
+        run(LD, '-Ttext', hex(MOD_68K), '-e', '_start', '-o', 'build/md.elf', 'build/md.o')
+    else:
+        run(*asm, '-o', 'build/sub.o', os.path.join(src, 'avp_sub.s'))
+        run(LD, '-Ttext', '0x6000', '-o', 'build/sub.elf', 'build/sub.o')
+        run(OC, '-O', 'binary', 'build/sub.elf', 'build/avp_sub.bin')
+        test = ['--defsym', 'TESTSAVE=1'] if os.environ.get('AVP_TESTSAVE') == '1' else []   # a test build only
+        run(*asm, *test, '-I', tmp, '-o', 'build/md.o', os.path.join(src, 'avp_md.s'))
+        run(*asm, '-o', 'build/kos.o', os.path.join(src, 'kos.s'))
+        run(LD, '-Ttext', hex(MOD_68K), '-e', '_start', '-o', 'build/md.elf', 'build/md.o', 'build/kos.o')
     run(OC, '-O', 'binary', 'build/md.elf', 'build/md.bin')
     sym = {}
     for line in subprocess.run([NM, os.path.join(b, 'md.elf')], capture_output=True, text=True).stdout.splitlines():
@@ -91,8 +99,10 @@ def st_to_wav(data, path, loops):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument('rom'); ap.add_argument('out')
-    ap.add_argument('--name', default='AvP_CD32X')
+    ap.add_argument('--name')
+    ap.add_argument('--mdp', action='store_true', help='the MD+ build: SD-card music, bank-31 save, no Sega CD')
     a = ap.parse_args()
+    a.name = a.name or ('AvP_MDP' if a.mdp else 'AvP_CD32X')
     d = open(a.rom, 'rb').read()
     if len(d) != 34 * BANK or d[0x180:0x18C] != b'GM AVP32X-00':
         sys.exit('not the 17 MB AvP 32X ROM (GM AVP32X-00) this tool knows')
@@ -122,7 +132,7 @@ def main():
 
     # 2. the 68000
     with tempfile.TemporaryDirectory() as tmp:
-        mod, sym = assemble(tmp)
+        mod, sym = assemble(tmp, a.mdp)
     if len(mod) > 0x10000:
         sys.exit('the 68000 module is too big')
     if rom[MOD_AT:MOD_AT + len(mod)] != b'\xff' * len(mod) and any(rom[MOD_AT:MOD_AT + len(mod)]):
@@ -137,9 +147,10 @@ def main():
     JS = lambda target: b'\x4e\xb9' + struct.pack('>I', target)        # jsr abs.l
     # the SH2's play_music (0x0200E57C): its cmd 47 sends the music's group (r8) in place of the volume 22
     patch(rom, 0xE5C8, bytes.fromhex('e516'), bytes.fromhex('6583'))
-    patch(rom, 0x82A, bytes.fromhex('7000323c3fff'), J(sym['cd_boot']))
+    if not a.mdp:                                # the Sega CD's start, and its once-a-frame level 2
+        patch(rom, 0x82A, bytes.fromhex('7000323c3fff'), J(sym['cd_boot']))
+        patch(rom, blob(0xFF9740), bytes.fromhex('4a79ffffc768'), JS(sym['hook_vb']))
     patch(rom, blob(0xFF8C70), bytes.fromhex('207c00a15122'), J(sym['hook47']))
-    patch(rom, blob(0xFF9740), bytes.fromhex('4a79ffffc768'), JS(sym['hook_vb']))
     # the save: its read at boot (Sega's SRAM, RV = 0: never worked with the 32X on) -> the backup RAM, then on at
     # 0xFF992C; command 31's SRAM write -> mark it for the backup RAM, then on at 0xFF8B80 (COMM0 = 0, done)
     patch(rom, blob(0xFF9900), bytes.fromhex('13fc000100a130f1'), JS(sym['cd_load']) + bytes.fromhex('6024'))
@@ -153,6 +164,17 @@ def main():
             + bytes.fromhex('4e71'))
     assert len(new8) == 38
     rom[blob(0xFF8FAC):blob(0xFF8FAC) + 38] = new8
+    if a.mdp:
+        # MD+ reads its registers at 0x03F7F6-0x03FFFF of window 0 while open: F234.PIC (the only file there,
+        # 0x03EAE0-0x0464E4; named only by its directory entry) moves to bank 0's free 0x058000-0x05FFFF
+        e = next(o for o in range(DIR_AT, DIR_AT + 24 * 200, 24) if rom[o:o + 9] == b'F234.PIC\0')
+        g, addr, size = struct.unpack('>HII', rom[e + 14:e + 24])
+        assert (g, addr, size) == (255, 0x0203EAE0, 0x7A04), (g, hex(addr), size)
+        assert rom[0x058000:0x058000 + size] == b'\xff' * size
+        rom[0x058000:0x058000 + size] = rom[0x03EAE0:0x03EAE0 + size]
+        rom[e + 16:e + 20] = struct.pack('>I', 0x02058000)
+        # the save RAM declared as the BootCamp's EDCD_SAVE=1 (console, 25 Oct 2026: the OS keeps all 256 KB of bank 31)
+        rom[0x1B0:0x1BC] = b'RA' + bytes([0xF8, 0x20]) + struct.pack('>2I', 0x200001, 0x23FFFF)
     # the header checksum (0x18E), as the Mega Drive's: the words from 0x200 on
     w = np.frombuffer(bytes(rom[0x200:]), dtype='>u2')
     rom[0x18E:0x190] = struct.pack('>H', int(w.sum(dtype=np.uint64)) & 0xFFFF)
@@ -174,7 +196,7 @@ def main():
             tracks.append(p)
         iso_dir = os.path.join(tmp, 'iso'); os.makedirs(iso_dir)
         open(os.path.join(iso_dir, 'README.TXT'), 'w').write(
-            'AvP CD32X - the music disc. Start AvP_CD32X.32X from the Mega EverDrive PRO.\r\n')
+            f'AvP CD32X - the music disc. Start {a.name}.32X from the Mega EverDrive PRO.\r\n')
         iso = os.path.join(tmp, 'data.iso')
         subprocess.run(['genisoimage', '-quiet', '-V', 'AVP_CD32X', '-o', iso, iso_dir], check=True)
         with open(iso, 'r+b') as f:                  # 600 sectors (8 s): a Red Book track is at least 4 s

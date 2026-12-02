@@ -8,6 +8,11 @@ the cart RAM of the Mega EverDrive PRO as the 32X's ROM.
 Started 1 Dec 2026. Everything below was measured on the one ROM this repository knows (17,825,792 bytes). Where
 something is a reading and not yet a measurement, it says so.
 
+**Where it stands (2 Dec 2026):** two builds from one tool. **v2** (`AvP_CD32X`): music as CD audio from the Sega
+CD, the save in its backup RAM - runs in ares, console not yet run. **MD+** (`AvP_MDP`, `--mdp`): no Sega CD - the
+same music from the EverDrive's SD card through MD+, the save in the EverDrive's bank 31 (`.srm`) - built, being
+tested in ares. The levels have no music in either, as in the Jaguar game.
+
 ## Rules
 
 1. **No game data in this repository, ever:** no ROM, no disc, no extracted files, no decoded pictures or sounds, no
@@ -223,12 +228,45 @@ writing its save from a level was not reached in ares.
 
 **Open:** the console (not run yet); the speed-up above.
 
+## The MD+ build (2 Dec 2026, in progress): no Sega CD
+
+The disc holds nothing but the music (track 1 is a README), so the same tracks can come from the EverDrive PRO's
+SD card through MD+ (krikzz `mdp.sv`; BootCamp docs/14, ledger section 40) and the Sega CD is not needed at all.
+
+```
+python3 tools/build_cd32x.py <Alien_vs_Predator_All.32x> <out_dir> --mdp      # -> AvP_MDP.32X / .cue / .bin
+```
+
+On the SD card: `AvP_MDP.32X`, `AvP_MDP.cue`, `AvP_MDP.bin` in one folder (one name: the cue beside the .32X is what
+turns MD+ on). Start `AvP_MDP.32X`. The Sega CD build (v2, `AvP_CD32X`) stays as it is.
+
+What is different (`src/avp_mdp.s` in place of `avp_md.s`; the cart, its banks and the disc image are the same):
+- **No Sega CD start and nothing written to 0xA12xxx** - the reset and once-a-frame patches are left out. A write
+  to 0xA12000 puts MD+ in its Mega-CD mode (Mega Man X CD32X docs/15).
+- **Music:** command 47 (with the SH2's `play_music` patched as in v2) sends MD+ `0x12tt` (title track 2, select 3,
+  repeating) / `0x11tt` (ending 4, once) / `0x1300` (stop). MD+ is probed once at boot ("RATE" at 0x03F7F6 / F8);
+  without it the game runs silent where the music was. Each command waits while 0x03F7FE is not 0, as the
+  console-proven `mdplus/merge_nocd.py` does.
+- **MD+'s registers sit at 0x03F7F6-0x03FFFF of window 0.** The only file there, `F234.PIC` (0x03EAE0-0x0464E4),
+  moves to bank 0's free 0x058000; only its directory entry names it (checked: no other reference in the ROM).
+- **Saves in bank 31**, the EverDrive's battery RAM, which the OS keeps on the SD card as
+  `MEGA/gamedata/AvP_MDP.32X/bram.srm`. The header's `RA` entry is set to the BootCamp's `EDCD_SAVE=1` one
+  (0x200001-0x23FFFF, 256 KB kept, console 25 Oct 2026). Layout: `AVPS` at 0, a 16-bit sum of the save's bytes at 4,
+  the game's 2,576 bytes from 0x10. Command 31 (the game's only save writer, with the SH2 waiting for each byte)
+  writes the byte and the new sum straight into the bank; the boot reads it back if `AVPS` and the sum are right,
+  and otherwise starts the bank at zeros, as the buffer.
+- Every access with RV = 1 runs from work RAM (copied to 0xFFF840 at boot); bank 31 borrows window 7 for the moment
+  and its bank is put back (the slot-7 bank is kept by the command-8 hook). The W bit is on only around the writes.
+
+**Status:** built (14 MB, 27 of 28 banks). It runs to the title menu in ares as a plain 32X cart. Not yet run with
+ares's EverDrive + MD+ model (that model is on ares_android `main`, being built here); not run on the console.
+Note for ares: its loader treats a `SEGA SSF` ROM **with** an `RA` entry as Sega's standard board, not the
+EverDrive's - a test without the `RA` entry is needed to see bank 31 there. On the console the EverDrive kept bank 31
+for launchers with `SEGA SSF` and the `RA` entry (EDCD_SAVE=1).
+
 ## Next
 
-1. The `.ST` player on the SH2: how it starts, whether the title waits for the music's end, the sample rate. Then
-   the change: at `map_group(12 / 13 / 14)` play a CD track instead, and give the player a short silent stream.
-2. A 27-bank ROM: the groups moved into banks 0-27 and the group table at 0x0202B060 rewritten (the files keep
-   their window addresses, so the `.L32` pointers stay right).
-3. The 68000 side for the Sega CD: start it from the cartridge (as the EverDrive launcher `edcd_md.s` does) and a
-   CD audio command. The 68000's program is at 0xFF8000-0xFF9B6C, clear of the CD BIOS (0xFFF700 and up).
-4. Saves (0x200001) to a home outside bank 31. Before any of it: run the ROM in ares as it is, as the reference.
+1. AvP_MDP in ares with the EverDrive + MD+ model (the commands printed, bank 31 written and read back), then the
+   console: music from the SD card, a save that survives a power cycle, `bram.srm` with a fresh date.
+2. The console run of v2 (Sega CD music, the backup-RAM save).
+3. Speed: the hot SH2 code into SDRAM (at best ~20-25 %, see above).
