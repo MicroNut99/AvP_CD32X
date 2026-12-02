@@ -7,7 +7,7 @@ each one is a few lines. Where something is a property of the EverDrive rather t
 
 ## Finding these places in your source
 
-The addresses above are where the code sits in the ROM we had (an SH2 address 0x020xxxxx is ROM offset 0xxxxxx;
+The addresses below are where the code sits in the ROM we had (an SH2 address 0x020xxxxx is ROM offset 0xxxxxx;
 the 68000's 0xFFxxxx addresses are code your program copies into work RAM). If your build makes a map file
 (`-Wl,-Map=...`) or you run `sh-elf-objdump -d` on your .elf, those addresses give you the function names
 directly - as long as the source is the one that built this ROM. Otherwise, search your source for:
