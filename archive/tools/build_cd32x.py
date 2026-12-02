@@ -16,7 +16,7 @@ What it does (README.md, "The CD32X build"):
 --mdp: the MD+ build (README.md, "The MD+ build"): the same cart and disc image, but src/avp_mdp.s in place of
 avp_md.s - the music from the EverDrive PRO's SD card through MD+, the save in the EverDrive's bank 31 (its .srm),
 the Sega CD never started (no reset or once-a-frame patch). F234.PIC moves out of 0x03F7F6-0x03FFFF (MD+'s registers).
-Out: <out_dir>/<name>.32X, <name>.cue, <name>.bin. All of it is game data: it stays on your own disk.
+Out: <out_dir>/<name>.32X, <name>.cue, <name>.bin. All of it is game data: it stays off the repository.
 """
 import argparse, os, struct, subprocess, sys, tempfile, wave
 import numpy as np

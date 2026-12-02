@@ -1,6 +1,6 @@
 # 02 - The console's rules (Mega EverDrive PRO + 32X, MD+)
 
-Each is console-measured on the owner's hardware; where from is in docs/reference.
+Each is measured on the console; where from is in docs/reference.
 
 1. **Cart registers need RV = 1.** With the 32X on, the EverDrive PRO takes writes to 0xA130F0-FE only while RV
    (0xA15107 bit 0) is 1. With RV = 1 the cart moves to 0x000000 and leaves 0x880000, so the 68000 code that does

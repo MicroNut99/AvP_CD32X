@@ -1,4 +1,4 @@
-/* game.h - what the template calls in the game (game/<GAME>/, Makefile GAME=). Put your game here.
+/* game.h - what the template calls in the game (game/<GAME>/, Makefile GAME=). The game goes here.
 
    void game_main(void);       the master SH2, after the hardware is set up (sh2/start.c); never returns
    void game_secondary(void);  the slave SH2, in SDRAM (declare it RAMCODE); never returns

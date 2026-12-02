@@ -1,9 +1,9 @@
 # AvP 32X - a 14 MB MD+ template for the Mega EverDrive PRO
 
-A skeleton for **Tzar's Alien vs Predator 32X** (or any 32X game) on the **Mega EverDrive PRO with the 32X, no
+A skeleton for **Alien vs Predator 32X** (or any 32X game) on the **Mega EverDrive PRO with the 32X, no
 Sega CD**: a 14 MB cart, music played by MD+ from the SD card, the save kept on the SD card, and a pause menu.
-Everything works except the game itself - we don't have its source, so `game/placeholder/` stands in for it.
-Put your source in `game/`, build, and the rest is already done.
+Everything works except the game itself - its source is not here, so `game/placeholder/` stands in for it.
+The game's source goes in `game/`; the rest is already done.
 
 Tested in ares (MicroNut99/ares_android, EverDrive model, 2 Dec 2026): the menu, MD+ tracks played and stopped,
 banks 1 and 27 mapped and read, the save and the menu's settings kept across two starts. Not yet run on the console
@@ -19,17 +19,17 @@ make music WAVS="build/wav/*.wav"        # build/Template.cue + Template.bin
 Copy `Template.32X`, `Template.cue` and `Template.bin` to the same folder on the SD card and start the .32X.
 The .cue of the same name beside it is what turns MD+ on. START opens the menu.
 
-## Putting your game in
+## Putting the game in
 
-1. Make `game/avp/` (any name). Put your SH2 sources there (`.c`, `.s`; all of them are built).
+1. Make `game/avp/` (any name). Put the SH2 sources there (`.c`, `.s`; all of them are built).
 2. Provide the two functions of `game/game.h`: `game_main()` (the master SH2, never returns) and
    `game_secondary()` (the slave, never returns; declare it `RAMCODE` so it runs from SDRAM).
-3. List your data in `game/avp/data.txt`: one line per file, `bank offset file` - banks 1-27, 512 KB each.
+3. List the data in `game/avp/data.txt`: one line per file, `bank offset file` - banks 1-27, 512 KB each.
 4. `make GAME=avp NAME=AvP TITLE="ALIEN VS PREDATOR"`, then `make music NAME=AvP WAVS="music/*.wav"`.
 
-Your old 68000 commands, and what replaces them (`sh2/cart.h`):
+The AvP 32X ROM's 68000 commands, and what replaces them (`sh2/cart.h`):
 
-| Your ROM | The template |
+| The AvP 32X ROM | The template |
 |---|---|
 | command 8 (bank switch) | `cart_map(window, bank)` - windows 1-7, banks 0-27; the data is at `CART_WINDOW(window)` |
 | commands 30 / 31 (save read / write) | `save_read(offset, buf, len)` / `save_write(...)` - bank 31, on the SD card |
@@ -39,7 +39,7 @@ Your old 68000 commands, and what replaces them (`sh2/cart.h`):
 | pause / options | `menu_run(title, items, n)` (`sh2/menu.h`) |
 
 The 68000 side (`md/md_main.s`) is complete: it serves those commands, reads the pad and does everything that
-needs the cart's registers. You don't need to change it. If you want to keep your own 68000 program, its rules are
+needs the cart's registers. It needs no changes. A game that keeps its own 68000 program must follow the rules
 in docs/02.
 
 ## What's in it
@@ -55,8 +55,8 @@ in docs/02.
 | `tools/mkmusic.py`, `make_mixed_cd2.py`, `mktones.py` | the MD+ .cue/.bin from WAVs; test tones |
 | `docs/01_TEMPLATE.md` | how it works: the memory map, the commands |
 | `docs/02_RULES.md` | the console's rules for the EverDrive PRO, 32X and MD+ |
-| `docs/03_TZAR_FINDINGS.md` | what we found in the AvP 32X ROM, and what was done about it |
-| `docs/reference/` | our MD+ and SD-card findings from the other games (BootCamp, Dracula X, Metal Slug, Rayman) |
+| `docs/03_FINDINGS.md` | the findings in the AvP 32X ROM, and what was done about them |
+| `docs/reference/` | MD+ and SD-card findings from other CD32X games (BootCamp, Dracula X, Metal Slug, Rayman) |
 | `archive/` | the earlier patches to the AvP 32X ROM (the MD+ build of it) |
 
 ## Toolchain

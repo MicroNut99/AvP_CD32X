@@ -1,4 +1,4 @@
-! avp_pal.s - the black dots in AvP 32X's pictures (Tzar's ROM): its SH2 code writes the 32X palette while the
+! avp_pal.s - the black dots in AvP 32X's pictures (the ROM): its SH2 code writes the 32X palette while the
 ! picture is being drawn. The 32X takes a palette write only while PEN = 1 (blanking) and "when PEN goes 1 -> 0 the
 ! written value is not guaranteed" (Sega's 32X hardware manual): entries were lost - black dots, wrong tints
 ! (console capture of P224 against the file's own pixels, 2 Dec 2026).
@@ -10,7 +10,7 @@
 !  - the frame swaps (0x2004D0C, 0x2004E74, 0x2004EBC/0x2004ED0, 0x2004EF4) wait for the new frame as before -
 !    that is the start of the vertical blank - and then commit: the copy into the palette, each entry read back
 !    and written again until it holds.
-! Placed at Tzar's bank 0 + 0x70000 (SH2 0x02070000, free). Registers: as each original spot leaves them.
+! Placed at bank 0 + 0x70000 (SH2 0x02070000, free). Registers: as each original spot leaves them.
 
         .text
         .align  2

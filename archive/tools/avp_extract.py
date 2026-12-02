@@ -5,7 +5,7 @@
 
 Writes every file of the ROM's directory into <out_dir>/files/, the SH2 start-up image (the 0x764 bytes the 32X
 copies to SDRAM) and the 68000's work-RAM program to <out_dir>/code/, and <out_dir>/manifest.txt (file, group, window
-address, ROM offset, size). The output is game data: it stays on your own disk (.gitignore), never in a repository.
+address, ROM offset, size). The output is game data: it stays off the repository (.gitignore).
 
 The layout (README.md, "How the ROM is put together"):
   0x2B060  19 groups x 4 bytes: first 512 KB bank, bank count, window slot (x 0x80000), 0

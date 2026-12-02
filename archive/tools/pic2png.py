@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Decode AvP 32X .PIC files to PNG (for looking at them on your own disk - never commit the output).
+"""Decode AvP 32X .PIC files to PNG (for looking at them - never commit the output).
 
     python3 tools/pic2png.py <file.PIC>... 
 

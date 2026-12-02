@@ -1,8 +1,8 @@
 # AvP CD32X
 
-> **The record of the work on Tzar's ROM** (1-2 Dec 2026): taking it apart, the Sega CD build (v1, v2), the MD+
-> build (`tools/build_cd32x.py --mdp`) and its fixes. What was found is summed up for Tzar in
-> [../docs/03_TZAR_FINDINGS.md](../docs/03_TZAR_FINDINGS.md); the repository is now the 14 MB MD+ template (../README.md).
+> **The record of the work on the AvP 32X ROM** (1-2 Dec 2026): taking it apart, the Sega CD build (v1, v2), the MD+
+> build (`tools/build_cd32x.py --mdp`) and its fixes. What was found is summed up in
+> [../docs/03_FINDINGS.md](../docs/03_FINDINGS.md); the repository is now the 14 MB MD+ template (../README.md).
 
 Research into running **Alien vs Predator 32X** (the homebrew 32X port of the Atari Jaguar game: header
 `TZAR 2026.NOV`, `GM AVP32X-00`) as a **CD32X** game on the stack of
@@ -21,8 +21,8 @@ same music from the EverDrive's SD card through MD+, the save in the EverDrive's
 
 1. **No game data in this repository, ever:** no ROM, no disc, no extracted files, no decoded pictures or sounds, no
    text from the game. `.gitignore` keeps `rom/`, `extracted/`, `build/`, `work/`, `*.32x`, `*.bin`, `*.png` out. The
-   extracted files live on the owner's disk (`S:\KoboPort\sega-toolchain-12.1\sega\AvP_32XCD\extracted\`).
-2. **The boot stack is off limits** unless the owner asks for a change by name (BootCamp rule 4).
+   extracted files stay off the repository.
+2. **The boot stack is off limits** unless a change to it is asked for by name (BootCamp rule 4).
 3. **The EverDrive's page 7 is never used** (banks 28-31; bank 31 is its battery RAM).
 4. **ares (MicroNut99/ares_android) for every emulator run; the console decides.**
 5. **Measure before building on an estimate.**
@@ -125,7 +125,7 @@ them. That is the place to add a CD load or a CD audio track.
 **What that does to the size.** With the three `.ST` groups as CD audio tracks the game needs **27 banks**: bank 0,
 the sprites (2), the sounds (2), the levels (14), the characters (3), the pictures (4), the terminals (1). The CD32X
 layout's pages 0-6 are 28 banks. **It fits with one bank to spare**, nothing loaded from the disc during play, and
-the disc carries the music: the game's own (from the `.ST` files) and the owner's new tracks.
+the disc carries the music: the game's own (from the `.ST` files) and new tracks.
 
 ## The CD32X build (v1, 1-2 Dec 2026)
 
@@ -135,7 +135,7 @@ python3 tools/build_cd32x.py <Alien_vs_Predator_All.32x> <out_dir> [--level G:mu
 
 Needs `m68k-linux-gnu-as/ld/objcopy` (Debian `binutils-m68k-linux-gnu`), `genisoimage`, Python with numpy. Out:
 `AvP_CD32X.32X` (14 MB, for the Mega EverDrive PRO), `AvP_CD32X.cue` / `.bin` (the disc, to burn). Everything it
-writes is game data: it stays on your own disk.
+writes is game data: it stays off the repository.
 
 **The cart** - 28 banks, pages 0-6, page 7 untouched:
 
@@ -181,14 +181,14 @@ FDRSET, MSCPLAYR / MSCPLAY1). The disc:
 | 2 | title (the menu and the briefings), repeating | TITLE.ST: the whole stream, then its loop part twice more (4:45) |
 | 3 | character select, repeating | SELECT.ST: its start, then its 1.2 s loop to 3:06 |
 | 4 | ending, once | ENDING.ST (2:30) |
-| 5 ... | a level group's music, repeating (`--level G:file.wav`, in that order) | the owner's |
+| 5 ... | a level group's music, repeating (`--level G:file.wav`, in that order) | new |
 
 The `.ST` sample rate is 9,003 Hz: the 68000's mixer runs once per two PWM samples (each mixed value is written to
 the PWM twice) at 23,011,360 / (1279 - 1) = 18,006 Hz, and its 240 Hz tick counts 37.51 passes - 9,003 / 240.
 
-**ares (the owner's `ares_android`, `neo68k-model` branch, `--machine cd32x --ramcart-type everdrive
+**ares (`ares_android`, `neo68k-model` branch, `--machine cd32x --ramcart-type everdrive
 --ramcart-boot AvP_CD32X.32X`, US BIOS), 2 Dec 2026:**
-- the intro (Tzar, the USCM logo, the transmission with its pictures), the menu with its picture, character select
+- the intro (the credit, the USCM logo, the transmission with its pictures), the menu with its picture, character select
   (Alien), the briefing, the training level: all drawn, the level running at 15-16 pictures a second;
 - the sound recorded and compared with the `.ST` data: the title music from ~5 s (correlation 0.99), the select
   music on the select screen (0.91), the title again for the briefing, nothing from the CD once the level loads;
@@ -196,7 +196,7 @@ the PWM twice) at 23,011,360 / (1279 - 1) = 18,006 Hz, and its 240 Hz tick count
 
 ## v2 (2 Dec 2026): saves in the Sega CD's backup RAM; the speed measured
 
-**Level music:** none, and none wanted - in the Jaguar game the levels have only their effects (the owner). The
+**Level music:** none, and none wanted - in the Jaguar game the levels have only their effects. The
 `--level` option is gone.
 
 **Saves.** The game keeps its whole save - the three "restore game" slots and the settings, 2,576 bytes - in work
@@ -265,7 +265,7 @@ What is different (`src/avp_mdp.s` in place of `avp_md.s`; the cart, its banks a
 **Why the save is read at the SH2's first save-byte read, not at boot.** With the EverDrive, an SH2's cart read while
 RV = 1 returns garbage (console, 26 Oct 2026; ares models it), and AvP's SH2s run their code straight from the cart.
 The first build read bank 31 at boot (0xFF9900), where the master SH2 runs free: in ares it fetched garbage
-(illegal instructions at 0x0200C24A) and stopped at "Porting by Tzar". Now RV = 1 happens only inside commands the
+(illegal instructions at 0x0200C24A) and stopped at the title screen. Now RV = 1 happens only inside commands the
 master is waiting on, as the game's own command 8: command 30 (0xFF8B8C patched, `cd_first`) loads the save the
 first time; command 31 writes. ares (`ARES_RV_LOG=1`): no SH2 cart read during RV = 1 in the whole run.
 
