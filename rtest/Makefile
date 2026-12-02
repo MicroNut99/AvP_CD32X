@@ -1,10 +1,10 @@
-# AvP CD32X renderer test (RT1)
+# AvP CD32X renderer test (RT2)
 #   make LEVEL=<level.bin from tools/mklevel.py>        -> build/AvP_RT1.32x
 # The toolchain: sh-elf GCC (GENDEV/sh-elf/bin/sh-elf-*), as BlakeStone32X's Makefile.
 GENDEV   ?= /opt/shelf
 LEVEL    ?= ../../avp_work/lvl1.bin
-NAME     ?= AvP_RT1
-TITLE    ?= AVP CD32X RT1
+NAME     ?= AvP_RT2
+TITLE    ?= AVP CD32X RT2
 LEVELOFS  = 262144
 PREFIX = $(GENDEV)/bin/sh-elf-
 CC = $(PREFIX)gcc

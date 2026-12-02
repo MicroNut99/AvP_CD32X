@@ -1,4 +1,4 @@
-# rtest - the renderer test (RT1)
+# rtest - the renderer test (RT2)
 
 The go / no-go test for the new port (docs/01): before any of the game is ported, is a renderer written for the 32X
 clearly faster than Tzar's ROM (12-13 pictures a second on DETAIL HIGH, 15 on LOW, ares with the console timing)?
@@ -13,18 +13,20 @@ corridors). Walls and textured floors/ceilings only: no creatures, HUD, game log
 # 1. the reference PC port (tools/fetch_avppc.sh) built once; then the dumper, linked against its objects:
 #    see tools/avp_dump.c's header. It writes the panels, mazes and wall/floor tables of AVP.jag into a folder.
 python3 rtest/tools/mklevel.py <dump folder> 1 <work>/lvl1.bin          # level 1 for the 32X (game data: stays local)
-make -C rtest LEVEL=<work>/lvl1.bin GENDEV=<sh-elf toolchain>            # -> rtest/build/AvP_RT1.32x (1 MB, plain 32X cart)
+make -C rtest LEVEL=<work>/lvl1.bin GENDEV=<sh-elf toolchain>            # -> rtest/build/AvP_RT2.32x (1 MB, plain 32X cart)
 gcc -O2 -o hosttest rtest/host/hosttest.c rtest/src/render.c rtest/src/tables.c   # the same renderer on the PC
 ```
 
 The toolchain: sh-elf GCC 12.1 (as BlakeStone32X's). Built here from gcc-mirror's `releases/gcc-12.1.0` with
 Ubuntu's `binutils-sh4-linux-gnu` (`--isa=sh2`, `-EB`), no newlib (`src/libc.c`, `src/string.h`).
 
-Pad: A floors on/off, B view size (320x224, 320x192, 288x176, 256x160, 224x144), C floors at full / half
-horizontal detail, START 2 CPUs / 1 CPU, d-pad takes the camera. On screen: pictures a second, the frame's draw time,
+Pad: the d-pad takes the camera; START opens the pause menu (Metal Slug CD32X's: UP / DOWN pick, LEFT / RIGHT
+change, A or START does it, B goes back): VIEW SIZE (320x224, 320x192, 288x176, 256x160, 224x144), FLOORS on/off,
+FLOOR DETAIL full / half, CPUS 2 / 1 (a test: the second SH2 idle), CAMERA auto / d-pad, PLACE 1-4. RT1 had these on
+A / B / C / START; START is the pause button (the owner, 2 Dec 2026). On screen: pictures a second, the frame's draw time,
 the master's walls (W) and floors (F).
 
-## Measured (ares, `ARES_32X_TIMING=console`, 2 Dec 2026; 56 s of the camera loop each)
+## Measured (RT1, the same renderer; ares, `ARES_32X_TIMING=console`, 2 Dec 2026; 56 s of the camera loop each)
 
 | View | Floors | Pictures a second |
 |---|---|---|

@@ -1,13 +1,15 @@
-/* AvP CD32X renderer test (RT1) - the first Marine level of the Jaguar game, drawn by both SH2s, timed.
-   The camera turns on its own through four places of the level (two halls, two corridors);
-   the d-pad takes over.  A = floors/ceilings on/off   B = view size   C = floor detail full/half
-   START = 2 CPUs / 1 CPU.  On screen: pictures a second, and the master's time for walls and floors.
+/* AvP CD32X renderer test (RT2) - the first Marine level of the Jaguar game, drawn by both SH2s, timed.
+   The camera turns on its own through four places of the level (two halls, two corridors); the d-pad takes over.
+   START: the pause menu, as Metal Slug CD32X's (m3main.c pause_menu: UP / DOWN pick, LEFT / RIGHT change,
+   A or START does it, B goes back) - every setting of the test is there (RT1 had them on A / B / C / START;
+   START is the pause button, the owner, 2 Dec 2026). On screen: pictures a second, the frame's draw time, and the
+   master's time for walls (W) and floors (F).
    Built on BlakeStone32X's speed test (MicroNut99/BlakeStone32X src/main.c) and D32XR's 32X code. */
 #include <string.h>
 #include "marshw.h"
 #include "render.h"
 
-#define VERSION   "RT1"
+#define VERSION   "RT2"
 #define LEVEL_ADDR 0x02040000      /* cart offset 0x40000, set by the build */
 #define FBW       320
 
@@ -124,10 +126,81 @@ static void move_player(int buttons, int ticks)
 static const short sizes[][2] = { {320, 224}, {320, 192}, {288, 176}, {256, 160}, {224, 144} };
 #define NUMSIZES 5
 
+/* the test's settings: the pause menu changes them */
+static int sizeidx, lowplanes, floors = 1, twocpu = 1, manual, spot, turned;
+
+static void place(int k) { spot = k & 3; turned = 0; ppx = spots[spot][0]; ppy = spots[spot][1]; }
+
+static char *pad_(char *p, char *start, int width) { while (p - start < width) *p++ = ' '; *p = 0; return p; }
+
+/* the pause menu (Metal Slug CD32X's, m3main.c): drawn in both buffers when it opens, and again only on a change */
+static void pause_menu(void)
+{
+	enum { NITEM = 7 };
+	char b[48], *p;
+	int sel = 0, prev = SEGA_CTRL_START, redraw = 1, first = 1, i, k;
+	for (;;) {
+		if (redraw) {
+			for (k = 0; k < 2; k++) {
+				uint8_t *fb = fbpix();
+				if (first) clear_fb();
+				put_text(fb, 8 * 7, 8 * 4, "AVP CD32X " VERSION " - PAUSED");
+				for (i = 0; i < NITEM; i++) {
+					p = str_(b, sel == i ? "> " : "  ");
+					if (i == 0) p = str_(p, "RESUME");
+					else if (i == 1) { p = str_(p, "VIEW SIZE    < "); p = utoa_(p, sizes[sizeidx][0]); p = str_(p, "X"); p = utoa_(p, sizes[sizeidx][1]); p = str_(p, " >"); }
+					else if (i == 2) { p = str_(p, "FLOORS       < "); p = str_(p, floors ? "ON" : "OFF"); p = str_(p, " >"); }
+					else if (i == 3) { p = str_(p, "FLOOR DETAIL < "); p = str_(p, lowplanes ? "HALF" : "FULL"); p = str_(p, " >"); }
+					else if (i == 4) { p = str_(p, "CPUS         < "); p = str_(p, twocpu ? "2" : "1"); p = str_(p, " >"); }
+					else if (i == 5) { p = str_(p, "CAMERA       < "); p = str_(p, manual ? "D-PAD" : "AUTO"); p = str_(p, " >"); }
+					else { p = str_(p, "PLACE        < "); p = utoa_(p, spot + 1); p = str_(p, " >"); }
+					pad_(p, b, 30);
+					put_text(fb, 8 * 6, 8 * (7 + 2 * i), b);
+				}
+				p = b;
+				if (sel == 1) p = str_(b, "SMALLER VIEW: MORE PICTURES A SECOND");
+				else if (sel == 3) p = str_(b, "HALF: ONE FLOOR TEXEL FOR TWO PIXELS");
+				else if (sel == 4) p = str_(b, "1: THE SECOND SH2 IDLE (A TEST)");
+				else if (sel == 6) p = str_(b, "WHERE THE CAMERA STANDS: 1-4");
+				pad_(p, b, 39);
+				put_text(fb, 0, 8 * 21, b);
+				put_text(fb, 8 * 4, 8 * 23, "UP/DOWN PICK  LEFT/RIGHT CHANGE");
+				put_text(fb, 8 * 4, 8 * 24, "A/START: DO IT   B: BACK");
+				put_text(fb, 8 * 10, 8 * 26, "Ported by MicroNut99");
+				Mars_FlipFrameBuffers(1);
+			}
+			redraw = 0; first = 0;
+		} else Mars_WaitTicks(1);
+		{
+			int pad = Mars_ReadController(0), hit, d;
+			if (pad < 0) pad = 0;
+			hit = pad & ~prev;
+			prev = pad;
+			if (hit & SEGA_CTRL_UP) { sel = (sel + NITEM - 1) % NITEM; redraw = 1; }
+			if (hit & SEGA_CTRL_DOWN) { sel = (sel + 1) % NITEM; redraw = 1; }
+			d = (hit & SEGA_CTRL_RIGHT) ? 1 : (hit & SEGA_CTRL_LEFT) ? -1 : 0;
+			if ((hit & (SEGA_CTRL_A | SEGA_CTRL_START)) && sel > 0) d = 1;
+			if (d) {
+				if (sel == 1) sizeidx = (sizeidx + NUMSIZES + d) % NUMSIZES;
+				if (sel == 2) floors ^= 1;
+				if (sel == 3) lowplanes ^= 1;
+				if (sel == 4) twocpu ^= 1;
+				if (sel == 5) manual ^= 1;
+				if (sel == 6) place(spot + 4 + d);
+				redraw = 1;
+			}
+			if (hit & SEGA_CTRL_B) break;
+			if ((hit & (SEGA_CTRL_A | SEGA_CTRL_START)) && sel == 0) break;
+		}
+	}
+	while (Mars_ReadController(0) > 0 && (Mars_ReadController(0) & (SEGA_CTRL_START | SEGA_CTRL_A | SEGA_CTRL_B)))
+		Mars_WaitTicks(1);     /* (let go first) */
+}
+
 int main(void)
 {
 	char b[64], *p;
-	int i, sizeidx = 0, lowplanes = 0, floors = 1, twocpu = 1, manual = 0, spot = 0, turned = 0;
+	int i;
 	int prev = 0xFFFF, frames = 0, fps10 = 0;
 	unsigned draw_sum = 0, mdraw_sum = 0, draw10 = 0, mdraw10 = 0;
 	unsigned wall_sum = 0, plane_sum = 0, wall10 = 0, plane10 = 0;
@@ -151,16 +224,16 @@ int main(void)
 	Mars_WaitTicks(2);
 
 	i = R_Init(level, maze_ram, light_ram, flat_ram, sizeof flat_ram);
-	if (i < 0) stop("RT1: NO LEVEL DATA AT 0x40000");
+	if (i < 0) stop(VERSION ": NO LEVEL DATA AT 0x40000");
 
 	MARS_SYS_COMM4 = CMD_PING;
 	t_last = mars_vblank_count;
 	while (MARS_SYS_COMM4 != CMD_NONE && mars_vblank_count - t_last < 120) ;
-	if (MARS_SYS_COMM4 != CMD_NONE) stop("RT1: SLAVE SH2 DID NOT ANSWER");
+	if (MARS_SYS_COMM4 != CMD_NONE) stop(VERSION ": SLAVE SH2 DID NOT ANSWER");
 
 	work_pri.timer = Mars_GetWDTCount;
 	work_sec.timer = 0;
-	ppx = spots[0][0]; ppy = spots[0][1]; pang = 0;
+	place(0); pang = 0;
 
 	memset(&view, 0, sizeof(view));
 	view.pitch = FBW;
@@ -184,10 +257,14 @@ int main(void)
 			if (bt < 0) bt = 0;
 			pressed = bt & ~prev;
 			prev = bt;
-			if (pressed & SEGA_CTRL_A) floors ^= 1;
-			if (pressed & SEGA_CTRL_B) { sizeidx = (sizeidx + 1) % NUMSIZES; redo = 2; }
-			if (pressed & SEGA_CTRL_C) { lowplanes ^= 1; redo = 2; }
-			if (pressed & SEGA_CTRL_START) twocpu ^= 1;
+			if (pressed & SEGA_CTRL_START) {   /* the pause menu; the camera and the clock stop under it */
+				pause_menu();
+				redo = 2;
+				prev = 0xFFFF;
+				t_last = t_window = mars_vblank_count;
+				frames = 0; draw_sum = mdraw_sum = wall_sum = plane_sum = 0;
+				continue;
+			}
 			if (bt & (SEGA_CTRL_LEFT | SEGA_CTRL_RIGHT | SEGA_CTRL_UP | SEGA_CTRL_DOWN)) manual = 1;
 
 			now = mars_vblank_count;
@@ -196,7 +273,7 @@ int main(void)
 			if (manual) move_player(bt, ticks ? ticks : 1);
 			else {   /* a turn of 1024 in 256 pictures, then the next place */
 				pang = (pang + 4) & 1023;
-				if ((turned += 4) >= 1024) { turned = 0; spot = (spot + 1) & 3; ppx = spots[spot][0]; ppy = spots[spot][1]; }
+				if ((turned += 4) >= 1024) place(spot + 1);
 			}
 			R_SetCamera(&view, ppx, ppy, pang);
 
@@ -238,7 +315,7 @@ int main(void)
 			put_text(fbpix(), 0, 0, b);
 			p = str_(b, "W "); p = dec1_(p, wall10); p = str_(p, " F "); p = dec1_(p, plane10);
 			p = str_(p, " M "); p = dec1_(p, mdraw10);
-			p = str_(p, twocpu ? " 2CPU" : " 1CPU"); p = str_(p, floors ? "" : " NOFLR"); p = str_(p, lowplanes ? " HALF" : "");
+			p = str_(p, twocpu ? "" : " 1CPU"); p = str_(p, floors ? "" : " NOFLR"); p = str_(p, lowplanes ? " HALF" : "");
 			p = str_(p, " "); p = utoa_(p, w); p = str_(p, "X"); p = utoa_(p, h); p = str_(p, " ");
 			put_text(fbpix(), 0, 8, b);
 			Mars_FlipFrameBuffers(1);
