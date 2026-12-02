@@ -1,16 +1,18 @@
-/* AvP CD32X renderer test (RT2) - the first Marine level of the Jaguar game, drawn by both SH2s, timed.
+/* AvP CD32X renderer test (RT3) - the first Marine level of the Jaguar game, drawn by both SH2s, timed.
    The camera turns on its own through four places of the level (two halls, two corridors); the d-pad takes over.
    START: the pause menu, as Metal Slug CD32X's (m3main.c pause_menu: UP / DOWN pick, LEFT / RIGHT change,
    A or START does it, B goes back) - every setting of the test is there (RT1 had them on A / B / C / START;
-   START is the pause button, the owner, 2 Dec 2026). On screen: pictures a second, the frame's draw time, and the
+   START is the pause button, the owner, 2 Dec 2026), and CORE: Tzar's AvP 32X (its MD+ build, banks 1-27 of this
+   cart, tools/build_duo.py) started in place of the test. The settings are kept in the EverDrive's bank 31 (on the
+   SD card) by the 68000 (mars/src-md/rt_md.s). On screen: pictures a second, the frame's draw time, and the
    master's time for walls (W) and floors (F).
    Built on BlakeStone32X's speed test (MicroNut99/BlakeStone32X src/main.c) and D32XR's 32X code. */
 #include <string.h>
 #include "marshw.h"
 #include "render.h"
 
-#define VERSION   "RT2"
-#define LEVEL_ADDR 0x02040000      /* cart offset 0x40000, set by the build */
+#define VERSION   "RT3"
+#define LEVEL_ADDR 0x02010000      /* cart offset 0x10000, set by the build (all of the test in bank 0) */
 #define FBW       320
 
 #define CMD_NONE   0
@@ -71,6 +73,18 @@ static char *utoa_(char *p, unsigned v)
 static char *str_(char *p, const char *s) { while (*s) *p++ = *s++; *p = 0; return p; }
 static char *dec1_(char *p, unsigned v10) { p = utoa_(p, v10 / 10); p = str_(p, "."); return utoa_(p, v10 % 10); }
 
+/* the 68000 (rt_md.s): the pad in COMM8; commands in COMM14, waited on from SDRAM - while the 68000 holds the
+   cart (RV = 1) the SH2s must not read it */
+static int rt_pad(void) { return *(volatile uint16_t *)&MARS_SYS_COMM8; }
+static int __attribute__((section(".sdata"), aligned(16), noinline)) rt_cmd(int cmd)
+{
+	volatile uint16_t *c14 = (volatile uint16_t *)((uintptr_t)&MARS_SYS_COMM14 | 0x20000000);
+	int r;
+	*c14 = (uint16_t)cmd;
+	while ((r = *c14) == cmd) ;
+	return r;
+}
+
 static uint8_t *fbpix(void) { return (uint8_t *)(&MARS_FRAMEBUFFER + 0x100); }
 
 static void clear_fb(void)
@@ -89,7 +103,7 @@ static void message(const char *s)
 
 static void stop(const char *s) { message(s); for (;;) ; }
 
-void secondary(void)
+void __attribute__((section(".sdata"), aligned(16))) secondary(void)
 {
 	volatile uint16_t *comm4 = (volatile uint16_t *)&MARS_SYS_COMM4;
 	for (;;) {
@@ -129,6 +143,29 @@ static const short sizes[][2] = { {320, 224}, {320, 192}, {288, 176}, {256, 160}
 /* the test's settings: the pause menu changes them */
 static int sizeidx, lowplanes, floors = 1, twocpu = 1, manual, spot, turned;
 
+/* the settings in bank 31 (rt_md.s 'LD' / 'SV'): COMM10 = size | half << 4 | floors << 5 | cpus << 6 | d-pad << 7 |
+   place << 8, COMM12 = 3 (this layout) */
+static int settings_word(void)
+{
+	return sizeidx | lowplanes << 4 | floors << 5 | twocpu << 6 | manual << 7 | spot << 8;
+}
+static void settings_load(void)
+{
+	if (rt_cmd(0x4C44) != 0x4F4B || MARS_SYS_COMM12 != 3) return;     /* 'LD' -> 'OK' */
+	{
+		int w = MARS_SYS_COMM10;
+		sizeidx = (w & 15) < NUMSIZES ? (w & 15) : 0;
+		lowplanes = w >> 4 & 1; floors = w >> 5 & 1; twocpu = w >> 6 & 1; manual = w >> 7 & 1;
+		spot = w >> 8 & 3;
+	}
+}
+static void settings_save(void)
+{
+	MARS_SYS_COMM10 = (uint16_t)settings_word();
+	MARS_SYS_COMM12 = 3;
+	rt_cmd(0x5356);                                                     /* 'SV' */
+}
+
 static void place(int k) { spot = k & 3; turned = 0; ppx = spots[spot][0]; ppy = spots[spot][1]; }
 
 static char *pad_(char *p, char *start, int width) { while (p - start < width) *p++ = ' '; *p = 0; return p; }
@@ -136,7 +173,8 @@ static char *pad_(char *p, char *start, int width) { while (p - start < width) *
 /* the pause menu (Metal Slug CD32X's, m3main.c): drawn in both buffers when it opens, and again only on a change */
 static void pause_menu(void)
 {
-	enum { NITEM = 7 };
+	enum { NITEM = 8 };
+	int core = 0, before = settings_word();
 	char b[48], *p;
 	int sel = 0, prev = SEGA_CTRL_START, redraw = 1, first = 1, i, k;
 	for (;;) {
@@ -144,7 +182,7 @@ static void pause_menu(void)
 			for (k = 0; k < 2; k++) {
 				uint8_t *fb = fbpix();
 				if (first) clear_fb();
-				put_text(fb, 8 * 7, 8 * 4, "AVP CD32X " VERSION " - PAUSED");
+				put_text(fb, 8 * 7, 8 * 3, "AVP CD32X " VERSION " - PAUSED");
 				for (i = 0; i < NITEM; i++) {
 					p = str_(b, sel == i ? "> " : "  ");
 					if (i == 0) p = str_(p, "RESUME");
@@ -153,27 +191,28 @@ static void pause_menu(void)
 					else if (i == 3) { p = str_(p, "FLOOR DETAIL < "); p = str_(p, lowplanes ? "HALF" : "FULL"); p = str_(p, " >"); }
 					else if (i == 4) { p = str_(p, "CPUS         < "); p = str_(p, twocpu ? "2" : "1"); p = str_(p, " >"); }
 					else if (i == 5) { p = str_(p, "CAMERA       < "); p = str_(p, manual ? "D-PAD" : "AUTO"); p = str_(p, " >"); }
-					else { p = str_(p, "PLACE        < "); p = utoa_(p, spot + 1); p = str_(p, " >"); }
+					else if (i == 6) { p = str_(p, "PLACE        < "); p = utoa_(p, spot + 1); p = str_(p, " >"); }
+					else { p = str_(p, "CORE         < "); p = str_(p, core ? "TZAR AVP 32X" : "RENDER TEST"); p = str_(p, " >"); }
 					pad_(p, b, 30);
-					put_text(fb, 8 * 6, 8 * (7 + 2 * i), b);
+					put_text(fb, 8 * 6, 8 * (6 + 2 * i), b);
 				}
 				p = b;
 				if (sel == 1) p = str_(b, "SMALLER VIEW: MORE PICTURES A SECOND");
 				else if (sel == 3) p = str_(b, "HALF: ONE FLOOR TEXEL FOR TWO PIXELS");
 				else if (sel == 4) p = str_(b, "1: THE SECOND SH2 IDLE (A TEST)");
 				else if (sel == 6) p = str_(b, "WHERE THE CAMERA STANDS: 1-4");
+				else if (sel == 7) p = str_(b, core ? "A: START TZAR'S GAME (POWER: BACK)" : "THIS TEST");
 				pad_(p, b, 39);
-				put_text(fb, 0, 8 * 21, b);
-				put_text(fb, 8 * 4, 8 * 23, "UP/DOWN PICK  LEFT/RIGHT CHANGE");
-				put_text(fb, 8 * 4, 8 * 24, "A/START: DO IT   B: BACK");
-				put_text(fb, 8 * 10, 8 * 26, "Ported by MicroNut99");
+				put_text(fb, 0, 8 * 22, b);
+				put_text(fb, 8 * 4, 8 * 24, "UP/DOWN PICK  LEFT/RIGHT CHANGE");
+				put_text(fb, 8 * 4, 8 * 25, "A/START: DO IT   B: BACK");
+				put_text(fb, 8 * 11, 8 * 27, "MENU BY MICRONUT99");
 				Mars_FlipFrameBuffers(1);
 			}
 			redraw = 0; first = 0;
 		} else Mars_WaitTicks(1);
 		{
-			int pad = Mars_ReadController(0), hit, d;
-			if (pad < 0) pad = 0;
+			int pad = rt_pad(), hit, d;
 			hit = pad & ~prev;
 			prev = pad;
 			if (hit & SEGA_CTRL_UP) { sel = (sel + NITEM - 1) % NITEM; redraw = 1; }
@@ -187,14 +226,22 @@ static void pause_menu(void)
 				if (sel == 4) twocpu ^= 1;
 				if (sel == 5) manual ^= 1;
 				if (sel == 6) place(spot + 4 + d);
+				if (sel == 7 && !(hit & (SEGA_CTRL_A | SEGA_CTRL_START))) core ^= 1;
 				redraw = 1;
+			}
+			if (sel == 7 && core && (hit & (SEGA_CTRL_A | SEGA_CTRL_START))) {
+				if (settings_word() != before) settings_save();
+				message("STARTING TZAR'S AVP 32X");
+				rt_cmd(0x545A);                 /* 'TZ': the 68000 restarts the console into banks 1-27 */
+				for (;;) ;
 			}
 			if (hit & SEGA_CTRL_B) break;
 			if ((hit & (SEGA_CTRL_A | SEGA_CTRL_START)) && sel == 0) break;
 		}
 	}
-	while (Mars_ReadController(0) > 0 && (Mars_ReadController(0) & (SEGA_CTRL_START | SEGA_CTRL_A | SEGA_CTRL_B)))
+	while (rt_pad() & (SEGA_CTRL_START | SEGA_CTRL_A | SEGA_CTRL_B))
 		Mars_WaitTicks(1);     /* (let go first) */
+	if (settings_word() != before) settings_save();
 }
 
 int main(void)
@@ -233,7 +280,8 @@ int main(void)
 
 	work_pri.timer = Mars_GetWDTCount;
 	work_sec.timer = 0;
-	place(0); pang = 0;
+	settings_load();
+	place(spot); pang = 0;
 
 	memset(&view, 0, sizeof(view));
 	view.pitch = FBW;
@@ -253,8 +301,7 @@ int main(void)
 			}
 			view.floors = floors;
 
-			bt = Mars_ReadController(0);
-			if (bt < 0) bt = 0;
+			bt = rt_pad();
 			pressed = bt & ~prev;
 			prev = bt;
 			if (pressed & SEGA_CTRL_START) {   /* the pause menu; the camera and the clock stop under it */

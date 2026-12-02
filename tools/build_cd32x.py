@@ -55,13 +55,65 @@ def read_tables(d):
     return groups, files
 
 
-def assemble(tmp, mdp=False):
+SH_AS = os.environ.get('SH_AS', 'sh4-linux-gnu-as')     # any GNU as for SH: --isa=sh2 --big
+SH_LD = os.environ.get('SH_LD', 'sh4-linux-gnu-ld')
+SH_OC = os.environ.get('SH_OC', 'sh4-linux-gnu-objcopy')
+SH_NM = os.environ.get('SH_NM', 'sh4-linux-gnu-nm')
+PAL_AT = 0x070000                              # src/avp_pal.s: bank 0 + 0x70000 (free), SH2 0x02070000
+
+
+def assemble_pal(tmp):
+    run = lambda *a: subprocess.run(a, check=True, cwd=tmp)
+    run(SH_AS, '--isa=sh2', '--big', '-o', 'pal.o', os.path.join(ROOT, 'src', 'avp_pal.s'))
+    run(SH_LD, '-EB', '-Ttext', hex(0x02000000 + PAL_AT), '-o', 'pal.elf', 'pal.o')
+    run(SH_OC, '-O', 'binary', 'pal.elf', 'pal.bin')
+    sym = {}
+    for line in subprocess.run([SH_NM, os.path.join(tmp, 'pal.elf')], capture_output=True, text=True).stdout.splitlines():
+        p = line.split()
+        if len(p) == 3:
+            sym[p[2]] = int(p[0], 16)
+    return open(os.path.join(tmp, 'pal.bin'), 'rb').read(), sym
+
+
+def palette_fix(rom, tmp):
+    """the black dots (src/avp_pal.s): every palette writer to the fade's copy at 0x6025D18, the copy committed
+    to the palette at the start of each vertical blank the frame swaps wait for"""
+    mode = os.environ.get('AVP_PALFIX', 'all')   # (a test: 'lits' the writers only, 'swaps' the swaps only, 'off')
+    if mode == 'off':
+        return
+    code, sym = assemble_pal(tmp)
+    assert rom[PAL_AT:PAL_AT + len(code)] == b'\xff' * len(code), 'bank 0 + 0x70000 is not free'
+    rom[PAL_AT:PAL_AT + len(code)] = code
+    L = lambda v: struct.pack('>I', v)
+    for at, old, new in () if mode.startswith('swap') else ((0x5BF4, 0x20004200, 0x06025D18), (0x5BF8, 0x200041FE, 0x06025D16),   # the picture loader
+                         (0x6CA0, 0x20004200, 0x06025D18), (0x6CA4, 0x200041FE, 0x06025D16),   # the level's
+                         (0xC93C, 0x20004200, 0x06025D18), (0xC940, 0x20004202, 0x06025D1A),   # the start-up ramp
+                         (0x4E70, 0x20004200, 0x06025D18),                                      # the start-up clear
+                         (0xC194, 0x200041FE, 0x06025D16)):                                     # the fade's 2nd store
+        patch(rom, at, L(old), L(new))
+    if mode == 'lits':
+        return
+    # the frame swaps: mov.l @(1,pc),rN; jmp @rN; nop (; nop); the stub's address
+    only = mode[4:] if mode.startswith('swap') and len(mode) == 5 else '1234'   # (a test: 'swap1'... one swap)
+    # (0x2004D5E, not 0x2004D5A: 0x2004DB4 branches to 0x2004D5E with r0 = r8; r1 is free there)
+    if '1' in only: patch(rom, 0x4D5E, bytes.fromhex('ca01290168a1688d0009'), bytes.fromhex('d101412b0009') + L(sym['_s1']))
+    if '2' in only: patch(rom, 0x4E98, bytes.fromhex('d2072271613161 1d'.replace(' ', '')) + bytes.fromhex('6021c901'),
+          bytes.fromhex('d201422b00090009') + L(sym['_s2']))
+    if '3' in only:
+        patch(rom, 0x4ECE, bytes.fromhex('d2086021c9013010'), bytes.fromhex('d001402b0009') + L(sym['_s3'])[:2])
+        rom[0x4ED6:0x4ED8] = L(sym['_s3'])[2:]
+    if '4' in only:
+        patch(rom, 0x4F06, bytes.fromhex('d2076021c9013010'), bytes.fromhex('d001402b0009') + L(sym['_s4'])[:2])
+        rom[0x4F0E:0x4F10] = L(sym['_s4'])[2:]
+
+
+def assemble(tmp, mdp=False, base=0):
     src = os.path.join(ROOT, 'src')
     b = os.path.join(tmp, 'build'); os.makedirs(b, exist_ok=True)
     run = lambda *a: subprocess.run(a, check=True, cwd=tmp)
     asm = [AS, '-m68000', '--register-prefix-optional']
     if mdp:
-        run(*asm, '-o', 'build/md.o', os.path.join(src, 'avp_mdp.s'))
+        run(*asm, '--defsym', f'W0BANK={base}', '-o', 'build/md.o', os.path.join(src, 'avp_mdp.s'))
         run(LD, '-Ttext', hex(MOD_68K), '-e', '_start', '-o', 'build/md.elf', 'build/md.o')
     else:
         run(*asm, '-o', 'build/sub.o', os.path.join(src, 'avp_sub.s'))
@@ -101,6 +153,7 @@ def main():
     ap.add_argument('rom'); ap.add_argument('out')
     ap.add_argument('--name')
     ap.add_argument('--mdp', action='store_true', help='the MD+ build: SD-card music, bank-31 save, no Sega CD')
+    ap.add_argument('--base', type=int, default=0, help='--mdp: this ROM in the cart from bank BASE (1: the dual-core cart)')
     a = ap.parse_args()
     a.name = a.name or ('AvP_MDP' if a.mdp else 'AvP_CD32X')
     d = open(a.rom, 'rb').read()
@@ -117,7 +170,7 @@ def main():
         first, count, slot = groups[g]
         for k in range(count):
             new_of[first + k] = nb; nb += 1
-    assert nb <= 28, nb
+    assert nb + a.base <= 28, nb
     rom = bytearray(b'\xff' * 28 * BANK)
     for old, new in new_of.items():
         rom[new * BANK:(new + 1) * BANK] = d[old * BANK:(old + 1) * BANK]
@@ -126,13 +179,13 @@ def main():
         if g in MUSIC:
             row = (0, 0, 4)                      # no banks: map_group maps nothing (its loop runs 0 times)
         else:
-            row = (new_of[first], count, slot)
+            row = (new_of[first] + a.base, count, slot)   # (--base: where the bank will be in the cart)
         rom[GROUPS_AT + 4 * g:GROUPS_AT + 4 * g + 3] = bytes(row)
     rom[0x1A4:0x1A8] = struct.pack('>I', 28 * BANK - 1)          # the ROM's end in the header
 
     # 2. the 68000
     with tempfile.TemporaryDirectory() as tmp:
-        mod, sym = assemble(tmp, a.mdp)
+        mod, sym = assemble(tmp, a.mdp, a.base)
     if len(mod) > 0x10000:
         sys.exit('the 68000 module is too big')
     if rom[MOD_AT:MOD_AT + len(mod)] != b'\xff' * len(mod) and any(rom[MOD_AT:MOD_AT + len(mod)]):
@@ -177,6 +230,8 @@ def main():
         rom[e + 16:e + 20] = struct.pack('>I', 0x02058000)
         # the save RAM declared as the BootCamp's EDCD_SAVE=1 (console, 25 Oct 2026: the OS keeps all 256 KB of bank 31)
         rom[0x1B0:0x1BC] = b'RA' + bytes([0xF8, 0x20]) + struct.pack('>2I', 0x200001, 0x23FFFF)
+        with tempfile.TemporaryDirectory() as tmp:
+            palette_fix(rom, tmp)
     # the header checksum (0x18E), as the Mega Drive's: the words from 0x200 on
     w = np.frombuffer(bytes(rom[0x200:]), dtype='>u2')
     rom[0x18E:0x190] = struct.pack('>H', int(w.sum(dtype=np.uint64)) & 0xFFFF)

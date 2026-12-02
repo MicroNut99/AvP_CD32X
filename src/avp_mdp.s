@@ -22,11 +22,16 @@
 | Command 31 is the only writer (the SH2 sends the bytes that changed, one a command, and waits for each): the
 | byte and the new sum go to the bank inside it, with the SH2 master waiting, as every cart access with RV = 1.
 | Registers: the game's command handlers may change d0, d1, a0, a1 only; everything else is saved here.
+        .ifndef W0BANK                  /* the bank this ROM's start is in: 0, or 1 in the dual-core cart */
+        .equ    W0BANK, 0               /* (tools/build_duo.py: the render test in bank 0) */
+        .endif
+        .equ    CTRL0, 0x8000+W0BANK    /* CTRL0: P, window 0 = this ROM's bank 0 */
+        .equ    CTRL0W, 0xA000+W0BANK   /* the same with W */
         .equ    SAVEBUF, 0xFF9C50
         .equ    SAVELEN, 2576
         .equ    STATE, 0xFFF800         /* as avp_md.s's DIRTY / XFER: nothing of the game's; its stack is above */
         .equ    SH7, STATE+0            /* the bank in slot 7 (the window bank 31 is put in for a moment) */
-        .equ    MDPOK, STATE+2          /* MD+ answered "RATE" */
+        .equ    MDPOK, STATE+2          /* MD+: 0 not asked yet, 1 answered "RATE", 2 not there */
         .equ    PLAYING, STATE+4        /* a screen's music plays */
         .equ    LOADED, STATE+6         /* the save is in from bank 31 */
         .equ    RAMCODE, STATE+0x40
@@ -65,8 +70,17 @@ hook47:
         lea     st_table(pc),a0
         bsr     find
         beq.b   9f
-        tst.w   MDPOK
-        beq.b   1f
+        tst.w   MDPOK                   /* the first music: is MD+ there? (the master SH2 waits on this command) */
+        bne.b   5f
+        move.l  d0,-(sp)
+        jsr     RAMCODE+(r_probe-ram_code)
+        move.l  (sp)+,d0
+        move.w  #1,MDPOK
+        cmpi.l  #0x52415445,d1          /* "RATE" */
+        beq.b   5f
+        move.w  #2,MDPOK
+5:      cmpi.w  #1,MDPOK
+        bne.b   1f
         move.w  #1,PLAYING
         andi.w  #0x03FF,d0              /* how << 8 | track -> 0x12tt (repeat) / 0x11tt (once) */
         cmpi.w  #0x0200,d0
@@ -148,13 +162,10 @@ cd_load:
         move.w  #(ram_end-ram_code)/2-1,d0
 1:      move.w  (a0)+,(a1)+
         dbra    d0,1b
-        move.w  #7,SH7                  /* the EverDrive menu starts the game with bank n in window n */
+        move.w  #7+W0BANK,SH7           /* the game starts with its bank n in window n */
         clr.w   PLAYING
-        jsr     RAMCODE+(r_probe-ram_code)
-        cmpi.l  #0x52415445,d1          /* "RATE" */
-        seq     d0
-        andi.w  #1,d0
-        move.w  d0,MDPOK
+        clr.w   MDPOK                   /* (asked at the first music: not here, where the master SH2 runs free -
+                                           ares saw its cart read land in the probe's RV = 1, 2 Dec 2026) */
         clr.w   LOADED
         rts
 
@@ -166,9 +177,9 @@ ram_code:
 | MD+ there? d1 = what 0x03F7F6 / F8 read after the open ("RATE")
 r_probe:
         move.b  #1,0xA15107
-        move.w  #0xA000,0xA130F0        /* P + W: the open written as OutRun's (console, 23 Nov 2026) */
+        move.w  #CTRL0W,0xA130F0        /* P + W: the open written as OutRun's (console, 23 Nov 2026) */
         move.w  #0xCD54,0x03F7FA
-        move.w  #0x8000,0xA130F0
+        move.w  #CTRL0,0xA130F0
         move.w  0x03F7F6,d1
         swap    d1
         move.w  0x03F7F8,d1
@@ -188,11 +199,11 @@ r_mdp:
 3:      dbra    d1,3b
         dbra    d2,1b
 2:      move.b  #1,0xA15107
-        move.w  #0xA000,0xA130F0
+        move.w  #CTRL0W,0xA130F0
         move.w  #0xCD54,0x03F7FA
         move.w  #0x0000,0x03F7FC
         move.w  d0,0x03F7FE
-        move.w  #0x8000,0xA130F0
+        move.w  #CTRL0,0xA130F0
         move.b  #0,0xA15107
         move.l  (sp)+,d2
         rts
@@ -209,10 +220,10 @@ r_byte:
         neg.w   d2
         add.w   0x380004,d2
         add.w   d1,d2
-        move.w  #0xA000,0xA130F0        /* W on for these two writes only */
+        move.w  #CTRL0W,0xA130F0        /* W on for these two writes only */
         move.b  d1,0(a1,d0.w)
         move.w  d2,0x380004
-        move.w  #0x8000,0xA130F0
+        move.w  #CTRL0,0xA130F0
         move.w  SH7,0xA130FE
         move.b  #0,0xA15107
         move.l  (sp)+,d2
@@ -223,12 +234,12 @@ r_init:
         move.b  #1,0xA15107
         move.w  #31,0xA130FE
         lea     0x380000,a1
-        move.w  #0xA000,0xA130F0
+        move.w  #CTRL0W,0xA130F0
         move.l  #0x41565053,(a1)+
         move.w  #(0x10+SAVELEN-4)/2-1,d1
 1:      clr.w   (a1)+
         dbra    d1,1b
-        move.w  #0x8000,0xA130F0
+        move.w  #CTRL0,0xA130F0
         move.w  SH7,0xA130FE
         move.b  #0,0xA15107
         rts

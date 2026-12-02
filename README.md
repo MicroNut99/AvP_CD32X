@@ -3,6 +3,11 @@
 > **New direction (2 Dec 2026): a new port from the Jaguar game's C source** - see
 > [docs/01_NEWPORT_PLAN.md](docs/01_NEWPORT_PLAN.md). Everything below is the earlier work on the patched 32X ROM,
 > kept as the record: on the console it is slow (12-15 pictures a second) and its palette code loses colours.
+>
+> **The dual-core cart (2 Dec 2026, AvP_DUO v1):** one 14 MB ROM for the EverDrive PRO with the render test (rtest,
+> bank 0) and Tzar's AvP 32X (its MD+ build, banks 1-27); the test's pause menu has `CORE` to start Tzar's game.
+> Tzar's core now has the palette fix (the black dots, `src/avp_pal.s`); both save to the SD card (bank 31: Tzar at
+> 0, the test's settings at 0x10000). See "The dual-core cart" below.
 
 Research into running **Alien vs Predator 32X** (the homebrew 32X port of the Atari Jaguar game: header
 `TZAR 2026.NOV`, `GM AVP32X-00`) as a **CD32X** game on the stack of
@@ -279,6 +284,46 @@ test copy with the `RA` entry blanked so ares uses its EverDrive model):
 
 Delivered: `S:\KoboPort\sega-toolchain-12.1\sega\AvP_32XCD\build\AvP_MDP_v1\` - `AvP_MDP.32X` (md5 e141d352...),
 `AvP_MDP.cue`, `AvP_MDP.bin` (the v2 disc's image: the same tracks; only track 1's README text differs).
+
+## The dual-core cart (AvP_DUO)
+
+```
+python3 tools/build_cd32x.py <Alien_vs_Predator_All.32x> <work> --mdp --base 1 --name AvP_T
+make -C rtest LEVEL=<work>/lvl1.bin
+python3 tools/build_duo.py rtest/build/AvP_RT3.32x <work>/AvP_T.32X <work>/AvP_T.cue <out>     # -> AvP_DUO.32X / .cue / .bin
+```
+
+- **Bank 0: the render test** (rtest RT3), its own 68000 program now (`rtest/mars/src-md/rt_md.s`, in place of
+  D32XR's m68k.bin): the pad into COMM8, the settings to and from bank 31, the core switch. Its header is the cart's:
+  `SEGA SSF`, 14 MB, save RAM 0x200001-0x23FFFF (the whole of bank 31 kept on the SD card).
+- **Banks 1-27: Tzar's MD+ build, moved up one bank** (`--base 1`: its group table names banks 2-27; its 68000
+  module keeps window 0 at bank 1 in every CTRL0 write and starts its slot-7 shadow at bank 8).
+- **The switch** (menu `CORE < TZAR AVP 32X >`, A): the test saves its settings, the 68000 maps window 0 = bank 1
+  and windows 1-7 = banks 2-8 (RV = 1), clears the 32X's ADEN and RES (the SH2s held) and starts Tzar's ROM from its
+  own reset vector - a cold start, so the SH2 boot ROMs load his SH2 program. Back: power off and on (or the
+  EverDrive's menu). **Console unknown:** Sega's manual says ADEN and RES are set by the start code and "change
+  not allowed"; ares takes the writes (`m32x/io-external.cpp`). If the console ignores them, the switch hangs on a
+  black screen, and the fallback is the SH2s loading his program themselves (not built).
+- **Saves, both on the SD card** (`MEGA/gamedata/AvP_DUO.32X/bram.srm`): Tzar's at bank 31 + 0 (`AVPS`, its sum,
+  2,576 bytes: avp_mdp.s), the test's settings at bank 31 + 0x10000 (`AVPR`, 4 bytes, a check: rt_md.s).
+- **The palette fix in Tzar's core** (`src/avp_pal.s`, in every `--mdp` build): every palette writer (the picture
+  loader, the level's, the start-up ramp and clear, the fade) writes the copy the fade already keeps at 0x6025D18;
+  the frame swaps (0x2004D0C, 0x2004E74, 0x2004EBC, 0x2004EF4) wait for the new frame - the start of the vertical
+  blank - and copy it into the palette, each entry read back until it holds. (0x2004DB4 branches into the middle of
+  the first swap, to 0x2004D5E: the hook is there, with r1, not at 0x2004D5A.) ares does not model the lost writes
+  (PEN), so it shows the same pictures before and after; the console decides.
+- **MD+ asked at the first music**, not at boot: at boot the master SH2 runs free from the cart and ares saw one of
+  its reads land inside the probe's RV = 1 (`ARES_RV_LOG=1`). With the probe at the first command 47 (the master
+  waits on it), no SH2 cart read during RV = 1 in the run.
+
+ares, 2 Dec 2026 (ares_android `main`, `--machine 32x --ramcart-type everdrive`, a copy with the RA entry blanked so
+ares uses its EverDrive model): the test runs, its menu, the settings saved (`AVPR`) and read back at the next boot
+(the view size kept); CORE -> Tzar's boot screen, title (`[MD+] command 1202`), menu, intro; his save `AVPS` in bank
+31 with its sum. Not on the console yet.
+
+Delivered: `S:\KoboPort\sega-toolchain-12.1\sega\AvP_32XCD\build\AvP_DUO_v1\` (`AvP_DUO.32X` md5 1be92299...,
+`.cue`, `.bin` = the v2 disc image) and `...\build\AvP_MDP_v2\` (Tzar's MD+ build alone with the palette fix and
+the late MD+ probe: `AvP_MDP_v2.32X` md5 30018971...).
 
 ## Next
 

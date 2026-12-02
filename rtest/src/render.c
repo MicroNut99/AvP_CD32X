@@ -26,7 +26,7 @@ extern void R_SpanAsm(uint8_t *c, uint8_t *f, int n, int32_t fx, int32_t fy, int
 	const uint8_t *const *cellflat, const uint8_t *sh);
 extern void R_SpanAsm2(uint8_t *c, uint8_t *f, int n, int32_t fx, int32_t fy, int32_t sx, int32_t sy,
 	const uint8_t *const *cellflat, const uint8_t *sh);
-#define R_BLACK ((const uint8_t *)0x02030000)   /* (cart: zeros between the program and the level) */
+#define R_BLACK ((const uint8_t *)0x02078000)   /* (cart: 32 KB of zeros at the end of bank 0, tools/build_duo.py) */
 #else
 #define RAMCODE
 static int32_t FMUL(int32_t a, int32_t b) { return (int32_t)(((int64_t)a * b) >> 16); }

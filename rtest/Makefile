@@ -1,11 +1,11 @@
-# AvP CD32X renderer test (RT2)
+# AvP CD32X renderer test (RT3)
 #   make LEVEL=<level.bin from tools/mklevel.py>        -> build/AvP_RT1.32x
 # The toolchain: sh-elf GCC (GENDEV/sh-elf/bin/sh-elf-*), as BlakeStone32X's Makefile.
 GENDEV   ?= /opt/shelf
 LEVEL    ?= ../../avp_work/lvl1.bin
-NAME     ?= AvP_RT2
-TITLE    ?= AVP CD32X RT2
-LEVELOFS  = 262144
+NAME     ?= AvP_RT3
+TITLE    ?= AVP CD32X RT3
+LEVELOFS  = 65536
 PREFIX = $(GENDEV)/bin/sh-elf-
 CC = $(PREFIX)gcc
 AS = $(PREFIX)as
@@ -20,7 +20,11 @@ OBJS = build/crt0.o build/main.o build/render.o build/tables.o build/font.o buil
 all: build/$(NAME).32x
 build:
 	mkdir -p build
-build/crt0.o: mars/crt0.s mars/src-md/m68k.bin | build
+mars/src-md/rt_md.bin: mars/src-md/rt_md.s | build
+	m68k-linux-gnu-as -m68000 --register-prefix-optional -o build/rt_md.o $<
+	m68k-linux-gnu-ld -Ttext 0x880800 -e _start -o build/rt_md.elf build/rt_md.o
+	m68k-linux-gnu-objcopy -O binary build/rt_md.elf $@
+build/crt0.o: mars/crt0.s mars/src-md/rt_md.bin | build
 	$(AS) --big --isa=sh2 -Imars $< -o $@
 build/%.o: src/%.s | build
 	$(AS) --big --isa=sh2 $< -o $@

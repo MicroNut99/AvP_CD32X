@@ -201,7 +201,7 @@
 ! entered.
 !-----------------------------------------------------------------------
 
-        .incbin "src-md/m68k.bin"       /* all 68000 code & data, compiled to 0x880800/0xFF0000 */
+        .incbin "src-md/rt_md.bin"      /* the test's 68000 program (src-md/rt_md.s), at 0x880800 */
 
         .section .sdata
 
