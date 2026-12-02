@@ -1,0 +1,13 @@
+# No game data in this repository, ever: no ROMs, discs, extracted files, decoded pictures or sounds.
+*.32x
+*.32X
+*.bin
+*.BIN
+*.cue
+*.iso
+rom/
+extracted/
+build/
+work/
+*.png
+*.wav
