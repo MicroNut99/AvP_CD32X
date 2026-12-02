@@ -181,6 +181,8 @@ def main():
             'AvP CD32X - the music disc. Start AvP_CD32X.32X from the Mega EverDrive PRO.\r\n')
         iso = os.path.join(tmp, 'data.iso')
         subprocess.run(['genisoimage', '-quiet', '-V', 'AVP_CD32X', '-o', iso, iso_dir], check=True)
+        with open(iso, 'r+b') as f:                  # 600 sectors (8 s): a Red Book track is at least 4 s
+            f.truncate(max(os.path.getsize(iso), 600 * 2048))
         subprocess.run([sys.executable, os.path.join(HERE, 'make_mixed_cd2.py'), iso, *tracks,
                         '--out', os.path.join(a.out, a.name)], check=True)
     print('cart: banks', nb, 'of 28')
