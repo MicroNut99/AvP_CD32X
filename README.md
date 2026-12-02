@@ -1,5 +1,9 @@
 # AvP CD32X
 
+> **New direction (2 Dec 2026): a new port from the Jaguar game's C source** - see
+> [docs/01_NEWPORT_PLAN.md](docs/01_NEWPORT_PLAN.md). Everything below is the earlier work on the patched 32X ROM,
+> kept as the record: on the console it is slow (12-15 pictures a second) and its palette code loses colours.
+
 Research into running **Alien vs Predator 32X** (the homebrew 32X port of the Atari Jaguar game: header
 `TZAR 2026.NOV`, `GM AVP32X-00`) as a **CD32X** game on the stack of
 [MicroNut99/CD32X-BootCamp](https://github.com/MicroNut99/CD32X-BootCamp): the program and its data from a disc,

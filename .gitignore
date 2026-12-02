@@ -12,3 +12,6 @@ work/
 *.png
 *.wav
 __pycache__/
+reference/
+*.jag
+*.j64
