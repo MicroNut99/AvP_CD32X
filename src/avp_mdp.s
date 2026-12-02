@@ -5,13 +5,17 @@
 | Patched into the game's 68000 program by tools/build_cd32x.py --mdp:
 |   cmd 8   0xFF8FAC (the bank switch)      -> jsr hook8, then the write with RV = 1 (as avp_md.s)
 |   cmd 47  0xFF8C70 (music start / stop)   -> jmp hook47: an MD+ command
-|   load    0xFF9900 (the save at boot)     -> jsr cd_load: MD+ probed, the save read from bank 31
+|   load    0xFF9900 (the save at boot)     -> jsr cd_load: the RAM code, MD+ probed (the save not yet)
+|   cmd 30  0xFF8B8C (a save byte read)     -> jsr cd_first: the first time, the save read from bank 31
 |   save    0xFF8B52 (command 31's byte)    -> jsr cd_dirty: the byte (and the sum) into bank 31
 | The Sega CD is never touched (no 0xA12xxx access): a write there puts MD+ in its Mega-CD mode (CD32X-BootCamp
 | docs/14). MD+ (krikzz mdp.sv): 0xCD54 at cart 0x03F7FA opens its registers, a command at 0x03F7FE (0x11tt once,
 | 0x12tt repeating, 0x1300 stop); "RATE" at 0x03F7F6 / F8 while open. They stay open, as OutRun CD32X's: the
 | build moves F234.PIC, the only thing that was at 0x03F7F6-0x03FFFF of bank 0, to 0x058000.
 | Every access with RV = 1 runs from work RAM (RAMCODE): with RV = 1 the cart leaves 0x880000 and appears at 0.
+| With the EverDrive, an SH2's cart read while RV = 1 returns garbage (console, 26 Oct 2026), and AvP's SH2s run their
+| code from the cart. So RV = 1 only inside a command the master SH2 is waiting on (as the game's own command 8):
+| the save is read at the SH2's first save-byte read, not at boot, where the master runs free (ares: it crashed).
 |
 | Bank 31 (the first bytes of the .srm): 'AVPS' at 0, at 4 the sum of the save's bytes (16 bits), the game's 2,576
 | save bytes from 0x10. No 'AVPS' or a wrong sum (a new .srm) = no save: the buffer and the bank start at zeros.
@@ -24,6 +28,7 @@
         .equ    SH7, STATE+0            /* the bank in slot 7 (the window bank 31 is put in for a moment) */
         .equ    MDPOK, STATE+2          /* MD+ answered "RATE" */
         .equ    PLAYING, STATE+4        /* a screen's music plays */
+        .equ    LOADED, STATE+6         /* the save is in from bank 31 */
         .equ    RAMCODE, STATE+0x40
 
         .text
@@ -105,11 +110,37 @@ cd_dirty:
         move.w  0xA15122,d0
         cmpi.w  #SAVELEN,d0
         bhs.b   9f
-        move.w  0xA15128,d1
+        tst.w   LOADED
+        bne.b   1f
+        bsr     ensure                  /* (the game put the byte in the buffer before it is loaded: again) */
+        move.w  0xA15122,d0
+        lea     SAVEBUF,a0
+        move.b  0xA15129,0(a0,d0.w)
+1:      move.w  0xA15128,d1
         jsr     RAMCODE+(r_byte-ram_code)
 9:      rts
 
-| boot (from the game's init, after it cleared work RAM): the RAM code, MD+, the save
+| cmd 30 (a save byte to the SH2): the save from bank 31 the first time, then the game's own instruction
+        .global cd_first
+cd_first:
+        bsr     ensure
+        move.w  0xA15122,d0
+        rts
+
+ensure: tst.w   LOADED
+        bne.b   9f
+        move.w  #1,LOADED
+        jsr     RAMCODE+(r_load-ram_code)
+        tst.w   d0
+        bne.b   9f
+        lea     SAVEBUF,a0              /* no save: zeros in the buffer and in the bank */
+        move.w  #SAVELEN/2-1,d0
+2:      clr.w   (a0)+
+        dbra    d0,2b
+        jsr     RAMCODE+(r_init-ram_code)
+9:      rts
+
+| boot (from the game's init, after it cleared work RAM): the RAM code, MD+
         .global cd_load
 cd_load:
         lea     ram_code(pc),a0
@@ -124,15 +155,8 @@ cd_load:
         seq     d0
         andi.w  #1,d0
         move.w  d0,MDPOK
-        jsr     RAMCODE+(r_load-ram_code)
-        tst.w   d0
-        bne.b   9f
-        lea     SAVEBUF,a0              /* no save: zeros in the buffer (as the reset left it) and in the bank */
-        move.w  #SAVELEN/2-1,d0
-2:      clr.w   (a0)+
-        dbra    d0,2b
-        jsr     RAMCODE+(r_init-ram_code)
-9:      rts
+        clr.w   LOADED
+        rts
 
 | ---------------------------------------------------------------------------------------------------------
 | copied to RAMCODE (position independent); each one: RV = 1 only inside, back to 0 before it returns

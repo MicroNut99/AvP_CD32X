@@ -10,8 +10,8 @@ something is a reading and not yet a measurement, it says so.
 
 **Where it stands (2 Dec 2026):** two builds from one tool. **v2** (`AvP_CD32X`): music as CD audio from the Sega
 CD, the save in its backup RAM - runs in ares, console not yet run. **MD+** (`AvP_MDP`, `--mdp`): no Sega CD - the
-same music from the EverDrive's SD card through MD+, the save in the EverDrive's bank 31 (`.srm`) - built, being
-tested in ares. The levels have no music in either, as in the Jaguar game.
+same music from the EverDrive's SD card through MD+, the save in the EverDrive's bank 31 (`.srm`) - runs in ares
+(music commands, save written and read back), console not yet run. The levels have no music in either, as in the Jaguar game.
 
 ## Rules
 
@@ -258,15 +258,27 @@ What is different (`src/avp_mdp.s` in place of `avp_md.s`; the cart, its banks a
 - Every access with RV = 1 runs from work RAM (copied to 0xFFF840 at boot); bank 31 borrows window 7 for the moment
   and its bank is put back (the slot-7 bank is kept by the command-8 hook). The W bit is on only around the writes.
 
-**Status:** built (14 MB, 27 of 28 banks). It runs to the title menu in ares as a plain 32X cart. Not yet run with
-ares's EverDrive + MD+ model (that model is on ares_android `main`, being built here); not run on the console.
-Note for ares: its loader treats a `SEGA SSF` ROM **with** an `RA` entry as Sega's standard board, not the
-EverDrive's - a test without the `RA` entry is needed to see bank 31 there. On the console the EverDrive kept bank 31
-for launchers with `SEGA SSF` and the `RA` entry (EDCD_SAVE=1).
+**Why the save is read at the SH2's first save-byte read, not at boot.** With the EverDrive, an SH2's cart read while
+RV = 1 returns garbage (console, 26 Oct 2026; ares models it), and AvP's SH2s run their code straight from the cart.
+The first build read bank 31 at boot (0xFF9900), where the master SH2 runs free: in ares it fetched garbage
+(illegal instructions at 0x0200C24A) and stopped at "Porting by Tzar". Now RV = 1 happens only inside commands the
+master is waiting on, as the game's own command 8: command 30 (0xFF8B8C patched, `cd_first`) loads the save the
+first time; command 31 writes. ares (`ARES_RV_LOG=1`): no SH2 cart read during RV = 1 in the whole run.
+
+**ares, 2 Dec 2026** (ares_android `main`, `--machine 32x --ramcart-type everdrive`, the `.cue` beside the `.32X`; a
+test copy with the `RA` entry blanked so ares uses its EverDrive model):
+- MD+ opened, "RATE" read; at the title `[MD+] command 1202` - track 2, repeating. Intro, menu, briefing as v2.
+- First boot (blank bank 31): `AVPS`, the sum, and the bytes the game writes; sum checks (0x849F).
+- Second boot: the save read back; a marker byte put into bank 31 (sum fixed) was still there after the boot - read,
+  not re-made.
+- Not reached in ares: a save from a level. Not run on the console.
+
+Delivered: `S:\KoboPort\sega-toolchain-12.1\sega\AvP_32XCD\build\AvP_MDP_v1\` - `AvP_MDP.32X` (md5 e141d352...),
+`AvP_MDP.cue`, `AvP_MDP.bin` (the v2 disc's image: the same tracks; only track 1's README text differs).
 
 ## Next
 
-1. AvP_MDP in ares with the EverDrive + MD+ model (the commands printed, bank 31 written and read back), then the
-   console: music from the SD card, a save that survives a power cycle, `bram.srm` with a fresh date.
+1. AvP_MDP on the console: music from the SD card, a save that survives a power cycle, `bram.srm` with a fresh
+   date, no hang at a save.
 2. The console run of v2 (Sega CD music, the backup-RAM save).
 3. Speed: the hot SH2 code into SDRAM (at best ~20-25 %, see above).

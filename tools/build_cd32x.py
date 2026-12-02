@@ -155,6 +155,8 @@ def main():
     # 0xFF992C; command 31's SRAM write -> mark it for the backup RAM, then on at 0xFF8B80 (COMM0 = 0, done)
     patch(rom, blob(0xFF9900), bytes.fromhex('13fc000100a130f1'), JS(sym['cd_load']) + bytes.fromhex('6024'))
     patch(rom, blob(0xFF8B52), bytes.fromhex('13fc000100a130f1'), JS(sym['cd_dirty']) + bytes.fromhex('6026'))
+    if a.mdp:                                    # command 30 (a save byte read): the save from bank 31 the first time
+        patch(rom, blob(0xFF8B8C), bytes.fromhex('303900a15122'), JS(sym['cd_first']))
     # command 8: jsr hook8 (d1 = bank, a1 = the slot's register), then the write with RV = 1, COMM0 = 0, done
     old8 = rom[blob(0xFF8FAC):blob(0xFF8FAC) + 38]
     if bytes(old8[:6]) != bytes.fromhex('323900a15122') or bytes(old8[-4:]) != bytes.fromhex('6000f7fa'):
