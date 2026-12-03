@@ -28,7 +28,7 @@ The .cue of the same name beside it is what turns MD+ on. START opens the menu.
 4. `make GAME=avp NAME=AvP TITLE="ALIEN VS PREDATOR"`, then `make music NAME=AvP WAVS="music/*.wav"`.
 
 The AvP 32X ROM's 68000 commands (its own numbers, sent through COMM0: what each one is and where it is in the
-ROM - docs/03_TZAR_FINDINGS.md, "The ROM's 68000 commands"), and what replaces them (`sh2/cart.h`):
+ROM - [docs/03_TZAR_FINDINGS.md](docs/03_TZAR_FINDINGS.md); the whole list - [docs/04_AVP_68K_COMMANDS.md](docs/04_AVP_68K_COMMANDS.md)), and what replaces them (`sh2/cart.h`):
 
 | The AvP 32X ROM | The template |
 |---|---|
@@ -57,6 +57,7 @@ in docs/02.
 | `docs/01_TEMPLATE.md` | how it works: the memory map, the commands |
 | `docs/02_RULES.md` | the console's rules for the EverDrive PRO, 32X and MD+ |
 | `docs/03_TZAR_FINDINGS.md` | the findings in the AvP 32X ROM, and what was done about them |
+| `docs/04_AVP_68K_COMMANDS.md` | all 48 of the AvP 32X ROM's 68000 commands |
 | `docs/reference/` | MD+ and SD-card findings from other CD32X games (BootCamp, Dracula X, Metal Slug, Rayman) |
 | `archive/` | the earlier patches to the AvP 32X ROM (the MD+ build of it) |
 

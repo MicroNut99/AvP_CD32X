@@ -30,12 +30,12 @@ template's commands (docs/01). They are how the ROM's SH2 code asks its 68000 pr
   byte as an index into a table of 48 word offsets at 0xFF872A (ROM 0x1684), each relative to 0xFF872A, jumps
   there, and clears COMM0 when done.
 
-The four commands in these findings:
+All 48 commands: **[docs/04_AVP_68K_COMMANDS.md](04_AVP_68K_COMMANDS.md)**. The four in these findings:
 
 | Command | What it does | 68000 entry (work RAM) | Sent by the SH2 at |
 |---|---|---|---|
 | 8 | bank switch: COMM0 = `0x0800` + window, COMM2 = bank | 0xFF8FAC | `set_bank` 0x02004FDC (called by `map_group` 0x0200D838) |
-| 30 | read a save byte (from Sega's save RAM) | 0xFF8B8C | not traced |
+| 30 | read a save byte (from the save's copy in work RAM, 0xFF9C50, filled from Sega's save RAM at boot) | 0xFF8B8C | not traced |
 | 31 | write a save byte: COMM2 = its offset, COMM8 = the byte | 0xFF8B2C | 0x0200DBB0 (writes the bytes that changed) |
 | 47 | music: start / stop a `.ST` stream | 0xFF8C70 | `play_music` 0x0200E5C8 |
 
