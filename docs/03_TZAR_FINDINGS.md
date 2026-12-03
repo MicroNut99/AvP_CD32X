@@ -15,9 +15,33 @@ the one that built this ROM. Otherwise, search the source for:
 | Bug | Search for |
 |---|---|
 | 1. black dots | `4200` (the palette: 0x20004200, or a name like `MARS_CRAM` / `palette`); every write to it outside the frame swap |
-| 2. bank switching | `A130F` (0xA130F3-FF, the bank registers), in the 68000 code for command 8 |
+| 2. bank switching | `A130F` (0xA130F3-FF, the bank registers), in the 68000 code for command 8; on the SH2 side `0x0800` written to COMM0 |
 | 3. the save | `A130F1` and `200001` (Sega's save RAM switch and address), in the 68000 code for commands 30 / 31 and at boot |
 | 5. SH2 code in the cart | the copy of the SH2 code to SDRAM (`0x06000000` / `0x26000000`, 0x764 bytes) and the linker script's sections |
+
+## The ROM's 68000 commands (the numbers used below)
+
+"Command 8", "command 31" and so on are the AvP 32X ROM's own numbers - not the CD32X stack's ledger and not the
+template's commands (docs/01). They are how the ROM's SH2 code asks its 68000 program for something:
+
+- The SH2 writes the command number to the high byte of COMM0 (0x20004020; the 68000 sees it at 0xA15120), any
+  argument in its low byte and in COMM2 (0x20004022), then waits for COMM0 to go back to 0.
+- The 68000 program (7,020 bytes at ROM 0xF5A, copied to work RAM 0xFF8000 and run there) takes COMM0's high
+  byte as an index into a table of 48 word offsets at 0xFF872A (ROM 0x1684), each relative to 0xFF872A, jumps
+  there, and clears COMM0 when done.
+
+The four commands in these findings:
+
+| Command | What it does | 68000 entry (work RAM) | Sent by the SH2 at |
+|---|---|---|---|
+| 8 | bank switch: COMM0 = `0x0800` + window, COMM2 = bank | 0xFF8FAC | `set_bank` 0x02004FDC (called by `map_group` 0x0200D838) |
+| 30 | read a save byte (from Sega's save RAM) | 0xFF8B8C | |
+| 31 | write a save byte: COMM2 = its offset, COMM8 = the byte | 0xFF8B2C | 0x0200DBB0 (writes the bytes that changed) |
+| 47 | music: start / stop a `.ST` stream | 0xFF8C70 | `play_music` 0x0200E5C8 |
+
+Commands 1, 2, 4, 23, 33-39 and 43 all go to the same entry, which does nothing. In the source code, the place to
+start is wherever COMM0 is written: on the SH2 side the senders, on the 68000 side the table. The template
+replaces these four with `cart_map()`, `save_read()` / `save_write()` and `mdp_play()` (README, sh2/cart.h).
 
 ## 1. Black dots and wrong colours in the pictures - a bug
 

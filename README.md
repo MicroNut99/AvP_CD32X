@@ -27,7 +27,8 @@ The .cue of the same name beside it is what turns MD+ on. START opens the menu.
 3. List the data in `game/avp/data.txt`: one line per file, `bank offset file` - banks 1-27, 512 KB each.
 4. `make GAME=avp NAME=AvP TITLE="ALIEN VS PREDATOR"`, then `make music NAME=AvP WAVS="music/*.wav"`.
 
-The AvP 32X ROM's 68000 commands, and what replaces them (`sh2/cart.h`):
+The AvP 32X ROM's 68000 commands (its own numbers, sent through COMM0: what each one is and where it is in the
+ROM - docs/03_TZAR_FINDINGS.md, "The ROM's 68000 commands"), and what replaces them (`sh2/cart.h`):
 
 | The AvP 32X ROM | The template |
 |---|---|
