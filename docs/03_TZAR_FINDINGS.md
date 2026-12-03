@@ -35,7 +35,7 @@ The four commands in these findings:
 | Command | What it does | 68000 entry (work RAM) | Sent by the SH2 at |
 |---|---|---|---|
 | 8 | bank switch: COMM0 = `0x0800` + window, COMM2 = bank | 0xFF8FAC | `set_bank` 0x02004FDC (called by `map_group` 0x0200D838) |
-| 30 | read a save byte (from Sega's save RAM) | 0xFF8B8C | |
+| 30 | read a save byte (from Sega's save RAM) | 0xFF8B8C | not traced |
 | 31 | write a save byte: COMM2 = its offset, COMM8 = the byte | 0xFF8B2C | 0x0200DBB0 (writes the bytes that changed) |
 | 47 | music: start / stop a `.ST` stream | 0xFF8C70 | `play_music` 0x0200E5C8 |
 
