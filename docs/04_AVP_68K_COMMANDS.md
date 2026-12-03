@@ -46,7 +46,7 @@ COMM0 / 2 / 8 / 10 are 0xA15120 / 22 / 28 / 2A for the 68000 and 0x20004020 / 22
 | 31 | 0xFF8B2C | **save, write**: the byte COMM8 at COMM2 (0-2575) into that copy, and to Sega's save RAM (0xA130F1 = 1, byte 0x200001 + 2 x COMM2, 0xA130F1 = 0) |
 | 32 | 0xFF904C | sound: the two volumes (COMM2's bytes, 0xFF9936 / 0xFF9937), applied to the channels playing |
 | 33-39 | 0xFF87C2 | nothing: COMM0 cleared |
-| 40, 41, 42 | 0xFF884A | sound: stops a channel (41 / 42: channels 1 / 2; 40: all); COMM2 = 0xFFFF |
+| 40, 41, 42 | 0xFF884A | sound, channel 0 / 1 / 2 of the table at 0xFF9B80: COMM2 = 0xFFFF stops it (40 through its own routine at 0xFF9290); other COMM2 values go to 0xFF9366 (probably: start sample COMM2 there) |
 | 43 | 0xFF87C2 | nothing: COMM0 cleared |
 | 44, 45, 46 | 0xFF87D4 | sound: channel 0 / 1 / 2 of the table at 0xFF9B80 - its position (COMM2 x 16) and volume (as 18) |
 | 47 | 0xFF8C70 | **music**: starts the `.ST` stream at cart 0x200000 / stops it (COMM2 = 0xFFFF) |
